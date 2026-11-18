@@ -8,7 +8,7 @@ lalu menggerakkan jari tangan robot (1 servo: 45° = terbuka, 70° = menggenggam
 |---|---|---|
 | 1. Baca sinyal EMG real-time | `tahap1_realtime_plot.py`, `emg_robot_hand/emg_robot_hand.ino` | selesai |
 | 2. Filter digital | `tahap2_filter.py` | selesai |
-| 3. Persamaan & learning | `tahap3_learning.py` | kode siap, menunggu data 2 subjek × 2 sesi |
+| 3. Persamaan & learning | `tahap3_learning.py` | selesai |
 | 4. Keputusan → servo | `tahap4_control.py`, `.ino` | belum |
 
 ## Struktur folder
@@ -197,3 +197,18 @@ Validasi: (1) 5-fold berkelompok per segmen pada sesi 1 (jendela yang tumpang-ti
 segmen tidak terpisah ke latih & uji), (2) latih sesi 1 → uji sesi 2, (3) pembanding ambang
 tunggal MAV. Keluaran: `data/tahap3_model.json` (dipakai tahap 4), `data/tahap3_fitur.png`,
 `_confusion.png`, `_probabilitas.png`, `_ringkasan.txt`.
+
+### Hasil tahap 3 (2 subjek × 2 sesi, `data/tahap3_ringkasan.txt`)
+
+| Target | Hasil |
+|---|---|
+| Akurasi CV ≥ 95 % | 99,3 % (5-fold berkelompok per segmen, sesi 1, 1.989 jendela) |
+| Akurasi sesi kedua ≥ 85 % | 97,9 % (subjek1 98,3 %, subjek2 97,6 %) |
+| Pembanding ambang tunggal MAV | CV 99,4 %, sesi 2 97,8 % |
+
+```
+thr ZC = 0,911 ADC
+z = +1,097 + 1,928·(MAV−1,704)/1,791 + 2,084·(RMS−2,167)/2,279
+           + 2,322·(WL−99,179)/98,550 + 3,356·(ZC−8,015)/8,239
+P(genggam) = 1 / (1 + e^(−z))
+```

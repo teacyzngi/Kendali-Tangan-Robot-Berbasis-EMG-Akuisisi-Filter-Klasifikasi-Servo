@@ -115,3 +115,15 @@ dengung besar. Rekaman lama tidak dihapus. Dengan rekaman lama: CV 96,2 %; denga
 CV 99,3 % (sesi 2 subjek1: 98,3 %).
 
 Belum: subjek2 sesi 2.
+- subjek2_sesi2_201458: elektroda dilepas-pasang; genggam 3,1–6,2 ADC; satu segmen rileks
+  berisik (2,11 ADC); rasio terfilter 5,7×.
+
+### Hasil tahap 3 (data lengkap 2 subjek × 2 sesi)
+- CV 5-fold berkelompok per segmen (sesi 1): 99,3 % — confusion [[1066, 7], [7, 909]].
+- Latih sesi 1 → uji sesi 2: 97,9 % (subjek1 98,3 %, subjek2 97,6 %) — [[1049, 26], [15, 902]].
+- Ambang tunggal MAV: CV 99,4 %, sesi 2 97,8 % → hampir sama; regresi logistik sedikit lebih
+  tahan pada sesi 2.
+- Bobot: semua positif (keempat fitur naik saat kontraksi); ZC terbesar (3,36; Cohen d 6,1)
+  karena saat rileks hampir tidak ada perpotongan nol di atas ambang noise; MAV/RMS/WL saling
+  berkorelasi 0,99–1,00 sehingga regularisasi L2 membagi bobotnya hampir rata.
+- Grafik P(genggam): ada lonjakan/penurunan sesaat → perlu histeresis + voting di tahap 4.

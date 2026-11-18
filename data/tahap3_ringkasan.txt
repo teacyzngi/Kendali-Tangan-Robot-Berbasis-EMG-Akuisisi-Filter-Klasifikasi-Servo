@@ -5,6 +5,7 @@ Data: data\tahap3   jendela 200 ms, geser 50 ms, 1 s transisi dibuang
 | subjek1 | 1 | 1 | 27.9 | 24.1 | 993 |
 | subjek1 | 2 | 1 | 28.0 | 24.0 | 995 |
 | subjek2 | 1 | 1 | 28.2 | 23.9 | 996 |
+| subjek2 | 2 | 1 | 28.1 | 23.9 | 997 |
 
 Persamaan hasil latih (seluruh data sesi 1, satuan fitur: ADC; ZC: jumlah):
   thr ZC = 3 x std(diff) rileks = 0.911 ADC
@@ -29,12 +30,12 @@ Korelasi antar-fitur (sesi 1):
 Validasi silang 5-fold berkelompok per segmen (sesi 1): akurasi 99.3% (per fold 99%, 98%, 100%, 100%, 100%)
   confusion [[rileks->rileks, rileks->genggam], [genggam->rileks, genggam->genggam]] = [[1066, 7], [7, 909]]
   pembanding ambang tunggal MAV: 99.4%
-Sesi 2 (elektroda dipasang ulang, model dari sesi 1): akurasi 98.3%  [subjek1: 98.3%]
-  confusion = [[522, 14], [3, 456]]
-  pembanding ambang tunggal MAV (1.173 ADC): 98.0%
-  jendela dengan 0.4 < P < 0.6 (zona histeresis): 0.3%
+Sesi 2 (elektroda dipasang ulang, model dari sesi 1): akurasi 97.9%  [subjek1: 98.3%; subjek2: 97.6%]
+  confusion = [[1049, 26], [15, 902]]
+  pembanding ambang tunggal MAV (1.173 ADC): 97.8%
+  jendela dengan 0.4 < P < 0.6 (zona histeresis): 0.4%
 
 Cek target minimum tahap 3:
-  [BELUM] data >= 2 subjek x 20 s tunak per kelas x 2 sesi (subjek: subjek1, subjek2)
+  [LULUS] data >= 2 subjek x 20 s tunak per kelas x 2 sesi (subjek: subjek1, subjek2)
   [LULUS] akurasi CV >= 95%: 99.3%
-  [LULUS] akurasi sesi kedua >= 85%: 98.3%
+  [LULUS] akurasi sesi kedua >= 85%: 97.9%
