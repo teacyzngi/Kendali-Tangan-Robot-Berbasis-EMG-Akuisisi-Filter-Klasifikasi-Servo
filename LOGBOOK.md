@@ -94,3 +94,24 @@ Format: tanggal, siapa, apa yang dikerjakan, hasil/angka, masalah, langkah berik
   (pulsa pertama sudah aman); fallback threshold lama (salah skala, selalu "genggam")
   dinonaktifkan sementara → PC diam = servo ke 100°.
 - Belum: tes arah genggam (80° atau 120°), fallback ambang yang benar di Arduino (tahap 4).
+
+---
+
+## 2026-11-18 — Tahap 3: rekaman data
+
+**Dikerjakan oleh:** (isi nama/NIM)
+
+Protokol: `tahap1_realtime_plot.py --protocol 6 --relax 5 --grip 5`, charger dicabut, elektroda baru.
+
+| File | Catatan | Rasio terfilter (tahap 2) |
+|---|---|---|
+| subjek1_sesi1_191259 | 6 genggam konsisten 2,5–4,7 ADC | 20,9× |
+| subjek1_sesi2_191629 | elektroda dilepas-pasang; noise < 10 Hz di rileks, dibuang band-pass | 7,5× |
+| subjek2_sesi1_200954 | **diulang** (dipindah ke `data/tahap3_ulang/`): genggam ke-5 melemah (1,78 ADC), dengung 50 Hz 7,7 ADC | 5,0× |
+| subjek2_sesi1_201232 | rekaman ulang: semua genggam 4,8–6,3 ADC, dengung 1,5 ADC | 8,1× |
+
+Alasan mengulang subjek2 sesi 1: protokol tidak terpenuhi (genggam tidak ditahan sama kuat) dan
+dengung besar. Rekaman lama tidak dihapus. Dengan rekaman lama: CV 96,2 %; dengan rekaman ulang:
+CV 99,3 % (sesi 2 subjek1: 98,3 %).
+
+Belum: subjek2 sesi 2.
