@@ -1,19 +1,23 @@
 /*
- * EMG -> Tangan Robot (SIBC 2026)
- * - Sampling A0 pada 500 Hz dengan OVERSAMPLING: tiap periode 2 ms, ADC dibaca
- *   OVERSAMPLE kali lalu dirata-rata -> noise kuantisasi turun ~sqrt(OVERSAMPLE) kali.
- * - Kirim ke PC: "rata2,avg3,clip\n"
- *     rata2 : rata-rata OVERSAMPLE bacaan, satuan ADC (0..1023), 2 desimal, mis. 511.25
- *     avg3  : moving average 3 sampel (bulat), dipakai fallback threshold
- *     clip  : jumlah bacaan ADC yang mentok 0 atau 1023 dalam periode itu (deteksi saturasi)
- * - Terima "S<sudut>\n" dari Python untuk menggerakkan servo; sudut SELALU dibatasi
- *   ke rentang aman SERVO_INIT +- 20 derajat (aturan modul).
- * - Bila PC diam > 1 s: servo kembali ke posisi rileks (fallback threshold
- *   dinonaktifkan sementara; dibuat ulang di tahap 4).
+ * EMG -> Tangan Robot (SIBC 2026) - firmware tahap 1-4
+ * ----------------------------------------------------
+ * - Sampling A0 pada 500 Hz dengan oversampling OVERSAMPLE x (rata-rata tiap 2 ms).
+ * - Kirim ke PC: "nilai,avg3,clip,fb\n"
+ *     nilai : rata-rata OVERSAMPLE bacaan ADC (0..1023), 2 desimal, mis. 511.25
+ *     avg3  : moving average 3 sampel (bulat), warisan program acuan
+ *     clip  : jumlah bacaan ADC yang mentok 0/1023 dalam periode itu (saturasi)
+ *     fb    : keadaan detektor fallback Arduino (0 = rileks, 1 = genggam)
+ * - Terima "S<sudut>\n" dari PC; sudut SELALU dibatasi ke SERVO_INIT +- 20 derajat.
+ * - FALLBACK: bila PC tidak mengirim perintah > PC_TIMEOUT_MS, Arduino mengendalikan servo
+ *   sendiri dengan detektor ambang:
+ *     u[n] = nilai - 512
+ *     v[n] = notch50( highpass20( u[n] ) )        2 biquad float (Direct Form II transposed)
+ *     e[n] = e[n-1] + (|v[n]| - e[n-1]) / 50       envelope, konstanta waktu 100 ms
+ *     genggam bila e > FB_ON selama FB_HOLD sampel; rileks bila e < FB_OFF selama FB_HOLD
+ *   Ambang dipilih dari simulasi pada 5 rekaman (2 subjek): ON 1.2 ADC, OFF 0.7 ADC,
+ *   tahan 50 ms -> genggam 100 %, rileks 95.7 %, 1 transisi salah.
  *
- * SERVO: Magic-Q QDS-15RO nomor 2 pada arm robot -> posisi awal 100 derajat
- *        (tabel modul), rentang aman 80..120 derajat.
- *        Arah menggenggam (ke 80 atau ke 120) BELUM dites -> ANGLE_ACTIVE sementara.
+ * SERVO: Magic-Q QDS-15RO nomor 2 -> posisi awal 100 derajat, rentang aman 80..120.
  */
 #include <Servo.h>
 
@@ -22,17 +26,22 @@
 #define WINDOW_SIZE   3
 
 #define SERVO_INIT    100                 // servo nomor 2 (tabel initial degree modul)
-#define SERVO_MIN     (SERVO_INIT - 20)   // batas aman modul: maks 20 derajat dari posisi awal
+#define SERVO_MIN     (SERVO_INIT - 20)   // batas aman modul
 #define SERVO_MAX     (SERVO_INIT + 20)
 #define ANGLE_RELAX   SERVO_INIT          // tangan lurus/terbuka
-#define ANGLE_ACTIVE  SERVO_MAX           // SEMENTARA: ganti ke SERVO_MIN bila arah genggam terbalik
-#define FALLBACK_THRESHOLD 0              // 0 = PC diam -> servo ke ANGLE_RELAX (aman)
-#define THRESHOLD     150                 // (lama, salah skala: dibandingkan dengan ~511)
+#define ANGLE_ACTIVE  SERVO_MAX           // ganti ke SERVO_MIN bila arah genggam terbalik
 
 #define BAUD          115200
 #define SAMPLE_US     2000      // 2000 us -> 500 Hz
 #define OVERSAMPLE    8         // 8 x ~112 us = ~0.9 ms; 16x terukur terlalu lambat (409 sampel/s)
-#define PC_TIMEOUT_MS 1000      // fallback ke threshold bila PC diam
+#define PC_TIMEOUT_MS 1000      // PC diam lebih lama dari ini -> fallback
+
+// Detektor fallback (satuan ADC)
+#define FB_ON         1.2f
+#define FB_OFF        0.7f
+#define FB_HOLD       25        // 25 sampel = 50 ms
+#define FB_WARMUP     500       // 1 s pertama: filter menetap, fallback belum aktif
+#define FB_ENV_K      (1.0f / 50.0f)
 
 Servo servo;
 
@@ -40,6 +49,17 @@ float READINGS[WINDOW_SIZE] = {0};
 int   INDEX    = 0;
 float SUM      = 0;
 float AVERAGED = 0;
+
+// koefisien [b0, b1, b2, a1, a2] : high-pass Butterworth orde 2 20 Hz, notch 50 Hz Q=4 (fs 500 Hz)
+const float BQ[2][5] = {
+  {0.837089191f, -1.674178381f, 0.837089191f, -1.647459981f, 0.700896781f},
+  {0.927040343f, -1.499982783f, 0.927040343f, -1.499982783f, 0.854080685f},
+};
+float bqz[2][2] = {{0, 0}, {0, 0}};
+float fbEnv     = 0;
+uint8_t fbState = 0;
+uint8_t fbCount = 0;
+unsigned int nSamples = 0;
 
 bool          pcMode     = false;
 unsigned long lastPcCmd  = 0;
@@ -49,12 +69,35 @@ char    cmdBuf[16];
 uint8_t cmdLen = 0;
 
 void handleCommand(const char *s) {
-  // Format: S<sudut>  contoh "S70"
+  // Format: S<sudut>  contoh "S120"
   if (s[0] == 'S' || s[0] == 's') {
     int angle = constrain(atoi(s + 1), SERVO_MIN, SERVO_MAX);   // jangan pernah keluar rentang aman
     servo.write(angle);
     pcMode    = true;
     lastPcCmd = millis();
+  }
+}
+
+float fallbackEnvelope(float x) {
+  float v = x - 512.0f;
+  for (uint8_t j = 0; j < 2; j++) {           // Direct Form II transposed
+    float y   = BQ[j][0] * v + bqz[j][0];
+    bqz[j][0] = BQ[j][1] * v - BQ[j][3] * y + bqz[j][1];
+    bqz[j][1] = BQ[j][2] * v - BQ[j][4] * y;
+    v = y;
+  }
+  fbEnv += FB_ENV_K * (fabs(v) - fbEnv);
+  return fbEnv;
+}
+
+void updateFallbackState(float env) {
+  uint8_t want = fbState;
+  if (env > FB_ON)  want = 1;
+  if (env < FB_OFF) want = 0;
+  if (want != fbState) {
+    if (++fbCount >= FB_HOLD) { fbState = want; fbCount = 0; }
+  } else {
+    fbCount = 0;
   }
 }
 
@@ -96,7 +139,12 @@ void loop() {
     INDEX = (INDEX + 1) % WINDOW_SIZE;
     AVERAGED = SUM / WINDOW_SIZE;
 
-    // Kirim ke PC: rata2,avg3,clip   (cetak bilangan bulat -> lebih cepat dari print(float))
+    // detektor fallback selalu berjalan, supaya siap saat PC terputus
+    float env = fallbackEnvelope(mean);
+    if (nSamples < FB_WARMUP) nSamples++;
+    else updateFallbackState(env);
+
+    // Kirim ke PC: nilai,avg3,clip,fb   (cetak bilangan bulat -> lebih cepat dari print(float))
     unsigned int ip = sum / OVERSAMPLE;
     unsigned int fp = ((unsigned long)(sum % OVERSAMPLE) * 100 + OVERSAMPLE / 2) / OVERSAMPLE;
     if (fp >= 100) { ip++; fp -= 100; }
@@ -107,16 +155,14 @@ void loop() {
     Serial.print(',');
     Serial.print((int)AVERAGED);
     Serial.print(',');
-    Serial.println(clip);
+    Serial.print(clip);
+    Serial.print(',');
+    Serial.println(fbState);
 
-    // 3) Fallback bila PC tidak aktif
+    // 3) Fallback: PC diam -> Arduino mengendalikan servo sendiri
     if (pcMode && (millis() - lastPcCmd > PC_TIMEOUT_MS)) pcMode = false;
     if (!pcMode) {
-#if FALLBACK_THRESHOLD
-      servo.write(AVERAGED > THRESHOLD ? ANGLE_ACTIVE : ANGLE_RELAX);
-#else
-      servo.write(ANGLE_RELAX);     // aman: tetap di posisi rileks sampai tahap 4
-#endif
+      servo.write(fbState ? ANGLE_ACTIVE : ANGLE_RELAX);
     }
   }
 }

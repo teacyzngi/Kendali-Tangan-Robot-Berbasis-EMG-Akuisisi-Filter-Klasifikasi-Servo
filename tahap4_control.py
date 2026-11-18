@@ -1,0 +1,602 @@
+#!/usr/bin/env python3
+"""
+Tahap 4 - Keputusan -> servo (real-time)
+========================================
+Tugas Proyek UTS SIBC 2026.
+
+Jalur real-time (numpy saja; scipy hanya dipakai SEKALI saat start untuk menghitung
+koefisien filter tahap 2):
+  serial "nilai,avg3,clip,fb" 500 Hz
+    -> filter kausal tahap 2 (band-pass 20-150 Hz + notch 50/100 Hz), biquad numpy DF-II-T
+    -> tiap 10 sampel (20 ms): jendela 100 sampel (200 ms) -> MAV, RMS, WL, ZC
+    -> z = b0 + sum w_i (f_i - mu_i)/s_i ;  P = 1/(1+e^-z)      (model tahap 3, data/tahap3_model.json)
+    -> histeresis : h = 1 bila P > 0.6, h = 0 bila P < 0.4, selain itu h tetap
+    -> voting asimetris (anti-getar):
+         rileks -> genggam bila VOTE_ON keputusan h terakhir semuanya 1   (default 1: cepat)
+         genggam -> rileks bila VOTE_OFF keputusan h terakhir semuanya 0  (default 15 = 300 ms)
+         setelah berpindah, keadaan ditahan minimal HOLD (default 300 ms)
+       Dipilih dari replay 4 rekaman tahap 3 (24 kontraksi): voting mayoritas 3 per 50 ms
+       -> 13.3 gerakan salah/2 menit; desain ini -> 3.9/2 menit, latensi median 188 ms.
+    -> kirim "S<sudut>" saat keadaan berubah + keep-alive tiap 250 ms
+       (Arduino kembali ke fallback ambang miliknya bila tidak ada perintah > 1 s)
+
+Servo nomor 2: rileks 100 derajat, genggam 120 derajat (firmware membatasi 80..120).
+
+Cara pakai:
+  python tahap4_control.py --servo-test             # gerakkan servo pelan 100->120->100 (cek arah)
+  python tahap4_control.py                          # kontrol bebas + uji benda (tombol 1/2/3, y/t)
+  python tahap4_control.py --protocol 20            # 20 kontraksi terpandu (rileks 3 s, genggam 3 s)
+                                                    #   -> latensi median/p95 + gerakan salah per 2 menit
+  python tahap4_control.py --replay data/tahap3/subjek1_sesi2_*.csv   # uji tanpa Arduino
+  python tahap4_control.py --analyze data/tahap4/kontrol_<waktu>       # analisis ulang log
+
+Tombol (jendela aktif): 1/2/3 pilih benda, y = genggam berhasil, t = gagal, q = selesai.
+
+Keluaran di data/tahap4/: kontrol_<waktu>_log.csv (per keputusan), _raw.csv (per sampel),
+_benda.csv (uji benda), _ringkasan.txt, _latensi.png
+"""
+
+import argparse
+import csv
+import json
+import os
+import sys
+import threading
+import time
+from collections import deque
+from datetime import datetime
+
+import numpy as np
+
+HERE       = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR   = os.path.join(HERE, "data")
+OUT_DIR    = os.path.join(DATA_DIR, "tahap4")
+MODEL_PATH = os.path.join(DATA_DIR, "tahap3_model.json")
+
+BAUD         = 115200
+RELAX_ANGLE  = 100
+GRIP_ANGLE   = 120
+KEEPALIVE_S  = 0.25
+DEC_STEP     = 10       # keputusan tiap 10 sampel = 20 ms
+VOTE_ON      = 1
+VOTE_OFF_MS  = 300
+HOLD_MS      = 300
+READY_S      = 5.0
+PROTO_RELAX_S, PROTO_GRIP_S = 3.0, 3.0
+LATE_S       = 1.0      # toleransi otot terlambat lemas / reaksi terlambat (gerakan salah)
+LAT_TARGET_MS, SUCCESS_TARGET, FALSE_TARGET = 400.0, 0.80, 3
+SERVO_PWM_MS = 20.0     # pulsa servo diperbarui tiap 20 ms -> jari mulai bergerak <= 20 ms setelah perintah
+
+
+# --------------------------------------------------------------------------
+# Komponen real-time (numpy saja)
+# --------------------------------------------------------------------------
+class BiquadCascade:
+    """Rangkaian biquad Direct Form II transposed:
+        y = b0*v + z0 ;  z0 = b1*v - a1*y + z1 ;  z1 = b2*v - a2*y
+    """
+
+    def __init__(self, sos, zi_unit):
+        self.sos = np.asarray(sos, float)
+        self.zi_unit = np.asarray(zi_unit, float)
+        self.z = None
+
+    def process(self, x):
+        x = np.asarray(x, float)
+        if self.z is None:                   # kondisi tunak untuk input konstan x[0]
+            self.z = self.zi_unit * x[0]
+        out = np.empty_like(x)
+        sos, z = self.sos, self.z
+        for n, v in enumerate(x):
+            for j in range(sos.shape[0]):
+                b0, b1, b2, _, a1, a2 = sos[j]
+                y = b0 * v + z[j, 0]
+                z[j, 0] = b1 * v - a1 * y + z[j, 1]
+                z[j, 1] = b2 * v - a2 * y
+                v = y
+            out[n] = v
+        return out
+
+
+def make_filter():
+    """Koefisien rantai tahap 2 (scipy hanya di sini, sekali saat start)."""
+    from scipy import signal
+    import tahap2_filter as T2
+    sos = T2.design()["chain"]
+    return BiquadCascade(sos, signal.sosfilt_zi(sos))
+
+
+class Decider:
+    def __init__(self, model, vote_on=VOTE_ON, vote_off_ms=VOTE_OFF_MS, hold_ms=HOLD_MS,
+                 dec_ms=DEC_STEP * 2):
+        self.mu, self.sd = np.array(model["mu"]), np.array(model["sd"])
+        self.w, self.b0 = np.array(model["w"]), float(model["b0"])
+        self.thr = float(model["zc_thr"])
+        self.p_grip, self.p_relax = model["p_grip"], model["p_relax"]
+        self.vote_on = max(1, int(vote_on))
+        self.vote_off = max(1, round(vote_off_ms / dec_ms))
+        self.hold = round(hold_ms / dec_ms)
+        self.c_on = self.c_off = 0
+        self.since_switch = 10 ** 9
+        self.h = 0
+        self.state = 0
+
+    def features(self, win):
+        d = np.diff(win)
+        return np.array([np.mean(np.abs(win)),                       # MAV
+                         np.sqrt(np.mean(win ** 2)),                 # RMS
+                         np.sum(np.abs(d)),                          # WL
+                         np.sum((win[1:] * win[:-1] < 0) & (np.abs(d) > self.thr))])  # ZC
+
+    def step(self, win):
+        f = self.features(win)
+        z = self.b0 + ((f - self.mu) / self.sd) @ self.w
+        p = 1.0 / (1.0 + np.exp(-z))
+        if p > self.p_grip:                      # histeresis
+            self.h = 1
+        elif p < self.p_relax:
+            self.h = 0
+        self.c_on = self.c_on + 1 if self.h == 1 else 0     # suara berturut-turut
+        self.c_off = self.c_off + 1 if self.h == 0 else 0
+        self.since_switch += 1
+        if self.since_switch >= self.hold:                  # periode tahan
+            if self.state == 0 and self.c_on >= self.vote_on:
+                self.state, self.since_switch = 1, 0
+            elif self.state == 1 and self.c_off >= self.vote_off:
+                self.state, self.since_switch = 0, 0
+        return p, f
+
+
+def protocol_cue(t, cycles):
+    """Label instruksi pada waktu t (detik sejak sampel pertama)."""
+    if t < READY_S:
+        return ""
+    k = t - READY_S
+    period = PROTO_RELAX_S + PROTO_GRIP_S
+    if k >= cycles * period:
+        return "rileks" if k < cycles * period + PROTO_RELAX_S else None
+    return "rileks" if (k % period) < PROTO_RELAX_S else "genggam"
+
+
+# --------------------------------------------------------------------------
+# Loop kendali (thread terpisah dari tampilan)
+# --------------------------------------------------------------------------
+class Controller:
+    def __init__(self, model, args):
+        self.model, self.args = model, args
+        self.win, self.step = int(model["window"]), DEC_STEP
+        self.filt = make_filter()
+        self.dec = Decider(model, args.vote_on, args.vote_off_ms, args.hold_ms)
+        self.ybuf = deque(maxlen=self.win)
+        self.n = 0
+        self.since = 0
+        self.raw_rows, self.log_rows, self.benda_rows = [], [], []
+        self.ser = None
+        self.last_send = 0.0
+        self.angle = RELAX_ANGLE
+        self.cue = ""
+        self.done = False
+        self.error = None
+        self.lock = threading.Lock()
+        self.view_y = deque(maxlen=5 * 500)
+        self.view_p = deque(maxlen=5 * 500 // DEC_STEP)
+        self.t0 = None
+        self.replay = bool(args.replay)     # replay: waktu keputusan = waktu sampel
+
+    # ---- serial ----
+    def send(self, angle, now):
+        if self.ser is not None:
+            self.ser.write(f"S{int(angle)}\n".encode("ascii"))
+        self.last_send = now
+
+    def feed(self, vals, fbs, t_arr, labels=None):
+        """Proses satu paket sampel. labels: label dari CSV (mode replay)."""
+        y = self.filt.process(vals)
+        for i, (v, yy) in enumerate(zip(vals, y)):
+            t_s = self.n / 500.0
+            cue = labels[i] if labels is not None else (
+                protocol_cue(t_s, self.args.protocol) if self.args.protocol else "")
+            if cue is None:
+                self.done = True
+                return
+            self.cue = cue
+            fb = fbs[i] if fbs is not None else -1
+            ta = self.n / 500.0 if self.replay else t_arr   # replay: waktu tiba = waktu sampel
+            self.raw_rows.append((self.n, ta, v, yy, cue, fb))
+            self.ybuf.append(yy)
+            self.view_y.append(yy)
+            self.n += 1
+            self.since += 1
+            if self.since >= self.step and len(self.ybuf) == self.win:
+                self.since = 0
+                prev = self.dec.state
+                p, f = self.dec.step(np.fromiter(self.ybuf, float, self.win))
+                now = time.perf_counter()
+                sent = 0
+                if self.dec.state != prev or now - self.last_send >= KEEPALIVE_S:
+                    self.angle = GRIP_ANGLE if self.dec.state else RELAX_ANGLE
+                    self.send(self.angle, now)
+                    sent = 1 if self.dec.state != prev else 2   # 1 = perubahan, 2 = keep-alive
+                t_log = (self.n - 1) / 500.0 if self.replay else now - self.t0
+                self.log_rows.append((t_log, self.n - 1, ta, p, self.dec.h,
+                                      self.dec.state, self.angle, sent, cue, fb, *f))
+                self.view_p.append((p, self.dec.state))
+
+    def run_serial(self, port, stop):
+        import serial
+        try:
+            self.ser = serial.Serial(port, BAUD, timeout=0.05)
+        except serial.SerialException as e:
+            self.error = f"Gagal membuka {port}: {e}"
+            return
+        time.sleep(2.0)
+        self.ser.reset_input_buffer()
+        self.ser.readline()
+        self.t0 = time.perf_counter()
+        self.send(RELAX_ANGLE, self.t0)
+        pending = b""
+        try:
+            while not stop.is_set() and not self.done:
+                data = self.ser.read(self.ser.in_waiting or 1)
+                if not data:
+                    continue
+                t_arr = time.perf_counter() - self.t0
+                pending += data
+                *lines, pending = pending.split(b"\n")
+                vals, fbs = [], []
+                for ln in lines:
+                    parts = ln.strip().split(b",")
+                    try:
+                        vals.append(float(parts[0]))
+                        fbs.append(int(parts[3]) if len(parts) >= 4 else -1)
+                    except (ValueError, IndexError):
+                        continue
+                if vals:
+                    with self.lock:
+                        self.feed(vals, fbs, t_arr)
+        finally:
+            self.send(RELAX_ANGLE, time.perf_counter())      # kembalikan ke rileks
+            self.ser.close()
+
+    def run_replay(self, path, stop, realtime=True):
+        import tahap2_filter as T2
+        raw, lab = T2.load_csv(path)
+        self.t0 = time.perf_counter()
+        for s in range(0, len(raw), 10):
+            if stop.is_set() or self.done:
+                break
+            t_arr = (s + 9) / 500.0               # waktu sampel terakhir paket
+            with self.lock:
+                self.feed(list(raw[s:s + 10]), None, t_arr, labels=lab[s:s + 10])
+            if realtime:
+                time.sleep(max(0.0, self.t0 + (s + 10) / 500.0 - time.perf_counter()))
+        self.done = True
+
+
+# --------------------------------------------------------------------------
+# Analisis: latensi, gerakan salah, uji benda
+# --------------------------------------------------------------------------
+def load_logs(base):
+    with open(base + "_raw.csv", newline="") as fh:
+        raw = list(csv.DictReader(fh))
+    with open(base + "_log.csv", newline="") as fh:
+        log = list(csv.DictReader(fh))
+    benda = []
+    if os.path.exists(base + "_benda.csv"):
+        with open(base + "_benda.csv", newline="") as fh:
+            benda = list(csv.DictReader(fh))
+    return raw, log, benda
+
+
+def cue_segments(cues):
+    out, s = [], 0
+    for i in range(1, len(cues) + 1):
+        if i == len(cues) or cues[i] != cues[s]:
+            out.append((s, i, cues[s]))
+            s = i
+    return out
+
+
+def onset_index(y, s_cue, e_cue, fs=500):
+    """Onset kontraksi: envelope RMS 25 ms melewati baseline + 5 sd (1 s sebelum instruksi)
+    selama >= 25 ms. Dicari dari 0.5 s sebelum instruksi sampai akhir segmen genggam."""
+    k = 12
+    env = np.sqrt(np.convolve(y ** 2, np.ones(2 * k + 1) / (2 * k + 1), mode="same"))
+    b0 = max(0, s_cue - fs)
+    base = env[b0:max(b0 + 10, s_cue - fs // 10)]
+    thr = np.median(base) + 5 * np.std(base)
+    lo = max(0, s_cue - fs // 2)
+    above = env[lo:e_cue] > thr
+    run = 0
+    for i, a in enumerate(above):
+        run = run + 1 if a else 0
+        if run >= fs // 40:                      # 25 ms
+            return lo + i - run + 1
+    return None
+
+
+def analyze(base):
+    raw, log, benda = load_logs(base)
+    y = np.array([float(r["y"]) for r in raw])
+    cues = [r["cue"] for r in raw]
+    t_arr = np.array([float(r["t_arr"]) for r in raw])
+    n_dec = np.array([int(r["n"]) for r in log])
+    t_dec = np.array([float(r["t_pc"]) for r in log])
+    state = np.array([int(r["state"]) for r in log])
+    trans = [(i, state[i]) for i in range(1, len(state)) if state[i] != state[i - 1]]
+    out = [f"Log: {os.path.relpath(base, HERE)}  ({len(raw) / 500:.1f} s, {len(log)} keputusan, "
+           f"{len(trans)} perubahan keadaan servo)"]
+
+    segs = [sg for sg in cue_segments(cues) if sg[2] in ("rileks", "genggam")]
+    lat, png_rows = [], None
+    if segs:
+        # ---- latensi per kontraksi ----
+        for s, e, l in segs:
+            if l != "genggam":
+                continue
+            on = onset_index(y, s, e)
+            if on is None:
+                continue
+            cand = [i for i, st in trans if st == 1 and n_dec[i] >= on
+                    and n_dec[i] <= e + LATE_S * 500]
+            if not cand:
+                continue
+            i = cand[0]
+            # waktu sampel onset di jam PC = waktu tiba sampel tsb (konservatif: transport ikut terhitung)
+            lat.append(((n_dec[i] - on) / 500.0 + (t_dec[i] - t_arr[n_dec[i]])) * 1000 + SERVO_PWM_MS)
+        # ---- gerakan salah ----
+        ok_idx, wrong = set(), []
+        for s, e, l in segs:
+            want = 1 if l == "genggam" else 0
+            inside = [i for i, st in trans if s <= n_dec[i] < e + LATE_S * 500 and st == want]
+            if inside:
+                ok_idx.add(inside[0])
+        wrong = [i for i, _ in trans if i not in ok_idx]
+        dur_min = len(raw) / 500 / 60
+        n_grip = sum(1 for sg in segs if sg[2] == "genggam")
+        out += [f"Kontraksi terpandu: {n_grip}; latensi terukur: {len(lat)}",
+                "Latensi onset EMG -> jari mulai bergerak (termasuk transport serial & "
+                f"pembaruan PWM servo {SERVO_PWM_MS:.0f} ms):"]
+        if lat:
+            la = np.array(lat)
+            out.append(f"  median {np.median(la):.0f} ms, p95 {np.percentile(la, 95):.0f} ms, "
+                       f"min {la.min():.0f}, maks {la.max():.0f} ms")
+        out.append(f"Gerakan salah: {len(wrong)} dalam {dur_min:.1f} menit "
+                   f"(= {len(wrong) / dur_min * 2:.1f} per 2 menit); kontraksi tanpa respons: "
+                   f"{n_grip - len(ok_idx & {i for i, st in trans if st == 1})}")
+        png_rows = (y, cues, n_dec, np.array([float(r["P"]) for r in log]), state, lat)
+
+    # ---- uji benda ----
+    succ = None
+    if benda:
+        out += ["", "| Benda | Uji | Berhasil | Persentase |", "|---|---|---|---|"]
+        tot = ok = 0
+        for name in sorted({b["benda"] for b in benda}):
+            rows = [b for b in benda if b["benda"] == name]
+            k = sum(b["hasil"] == "berhasil" for b in rows)
+            out.append(f"| {name} | {len(rows)} | {k} | {k / len(rows):.0%} |")
+            tot += len(rows)
+            ok += k
+        succ = ok / tot
+        out.append(f"| total | {tot} | {ok} | {succ:.0%} |")
+
+    def ok_(c):
+        return "LULUS" if c else "BELUM"
+    out += ["", "Cek target minimum tahap 4:"]
+    if lat:
+        out.append(f"  [{ok_(np.percentile(lat, 95) < LAT_TARGET_MS)}] latensi p95 < 400 ms: "
+                   f"{np.percentile(lat, 95):.0f} ms (n = {len(lat)}; target n = 20)")
+    if segs:
+        rate = len(wrong) / (len(raw) / 500 / 60) * 2
+        out.append(f"  [{ok_(rate <= FALSE_TARGET)}] gerakan salah <= 3 per 2 menit: {rate:.1f}")
+    if succ is not None:
+        out.append(f"  [{ok_(succ >= SUCCESS_TARGET)}] keberhasilan genggam >= 80 %: {succ:.0%}")
+    out.append("  [manual] fallback Arduino saat PC diputus: lihat kolom fb di _raw.csv / video")
+    text = "\n".join(out)
+    with open(base + "_ringkasan.txt", "w", encoding="utf-8") as fh:
+        fh.write(text + "\n")
+    if png_rows:
+        plot_timeline(base + "_latensi.png", *png_rows)
+    return text
+
+
+def plot_timeline(path, y, cues, n_dec, P, state, lat):
+    from matplotlib.figure import Figure
+    t = np.arange(len(y)) / 500.0
+    fig = Figure(figsize=(12, 7))
+    a1, a2, a3 = fig.subplots(3, 1, gridspec_kw={"height_ratios": [2, 2, 1.4]})
+    for s, e, l in cue_segments(cues):
+        if l in ("rileks", "genggam"):
+            for a in (a1, a2):
+                a.axvspan(s / 500, e / 500, color="tab:red" if l == "genggam" else "tab:blue",
+                          alpha=0.08, lw=0)
+    a1.plot(t, y, lw=0.4, color="k")
+    a1.set_ylabel("EMG terfilter (ADC)")
+    a2.plot(n_dec / 500, P, lw=0.8, color="0.4", label="P(genggam)")
+    a2.step(n_dec / 500, state, where="post", lw=1.4, color="tab:red", label="keadaan servo")
+    a2.axhline(0.6, ls="--", lw=0.6, color="tab:red")
+    a2.axhline(0.4, ls="--", lw=0.6, color="tab:blue")
+    a2.set_ylabel("P / keadaan")
+    a2.set_xlabel("waktu (s)")
+    a2.legend(fontsize=8, loc="upper right")
+    a2.sharex(a1)
+    if lat:
+        a3.hist(lat, bins=15, color="tab:orange")
+        a3.axvline(np.median(lat), color="k", lw=1, label=f"median {np.median(lat):.0f} ms")
+        a3.axvline(np.percentile(lat, 95), color="r", lw=1, ls="--",
+                   label=f"p95 {np.percentile(lat, 95):.0f} ms")
+        a3.axvline(LAT_TARGET_MS, color="r", lw=0.6, ls=":", label="target 400 ms")
+        a3.set_xlabel("latensi onset EMG -> jari mulai bergerak (ms)")
+        a3.legend(fontsize=8)
+    fig.suptitle("Tahap 4 - kontrol real-time")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+
+
+# --------------------------------------------------------------------------
+def save_logs(ctrl, base):
+    with open(base + "_raw.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["n", "t_arr", "raw", "y", "cue", "fb"])
+        for r in ctrl.raw_rows:
+            w.writerow([r[0], f"{r[1]:.4f}", f"{r[2]:.2f}", f"{r[3]:.4f}", r[4], r[5]])
+    with open(base + "_log.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["t_pc", "n", "t_arr", "P", "h", "state", "angle", "sent", "cue", "fb",
+                    "MAV", "RMS", "WL", "ZC"])
+        for r in ctrl.log_rows:
+            w.writerow([f"{r[0]:.4f}", r[1], f"{r[2]:.4f}", f"{r[3]:.4f}", *r[4:10],
+                        *(f"{v:.4f}" for v in r[10:])])
+    if ctrl.benda_rows:
+        with open(base + "_benda.csv", "w", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["t_pc", "benda", "hasil"])
+            w.writerows(ctrl.benda_rows)
+
+
+def servo_test(port):
+    import serial
+    ser = serial.Serial(port, BAUD, timeout=0.1)
+    time.sleep(2.0)
+    print("Servo ke 100 (rileks) lalu naik pelan ke 120 dan kembali. Amati: jari MENUTUP atau MEMBUKA?")
+    seq = [100] * 3 + list(range(100, 121, 5)) + [120, 120] + list(range(120, 99, -5)) + [100]
+    for a in seq:
+        ser.write(f"S{a}\n".encode())
+        print(f"  S{a}")
+        time.sleep(0.8)
+    ser.close()
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Tahap 4: keputusan -> servo")
+    ap.add_argument("--port", help="port serial (default: otomatis)")
+    ap.add_argument("--model", default=MODEL_PATH)
+    ap.add_argument("--protocol", type=int, default=0, metavar="N",
+                    help="N kontraksi terpandu (rileks 3 s, genggam 3 s)")
+    ap.add_argument("--replay", help="CSV rekaman tahap 1/3 (tanpa Arduino)")
+    ap.add_argument("--fast", action="store_true", help="replay secepat mungkin")
+    ap.add_argument("--analyze", help="analisis ulang log (awalan file, tanpa _log.csv)")
+    ap.add_argument("--servo-test", action="store_true")
+    ap.add_argument("--vote-on", type=int, default=VOTE_ON,
+                    help="suara berturut-turut untuk masuk GENGGAM (1 suara = 20 ms)")
+    ap.add_argument("--vote-off-ms", type=float, default=VOTE_OFF_MS,
+                    help="lama semua suara rileks sebelum servo dilepas (ms)")
+    ap.add_argument("--hold-ms", type=float, default=HOLD_MS,
+                    help="keadaan ditahan minimal sekian ms setelah berpindah")
+    ap.add_argument("--benda", default="benda1,benda2,benda3", help="nama 3 benda uji")
+    ap.add_argument("--no-gui", action="store_true")
+    args = ap.parse_args()
+
+    if args.analyze:
+        print(analyze(args.analyze))
+        return
+    port = args.port
+    if not args.replay and not port:
+        import tahap1_realtime_plot as T1
+        port = T1.find_port()
+    if args.servo_test:
+        servo_test(port)
+        return
+
+    with open(args.model, encoding="utf-8") as fh:
+        model = json.load(fh)
+    ctrl = Controller(model, args)
+    stop = threading.Event()
+    if args.replay:
+        th = threading.Thread(target=ctrl.run_replay, args=(args.replay, stop, not args.fast),
+                              daemon=True)
+    else:
+        th = threading.Thread(target=ctrl.run_serial, args=(port, stop), daemon=True)
+    os.makedirs(OUT_DIR, exist_ok=True)
+    tag = "replay" if args.replay else "kontrol"
+    base = os.path.join(OUT_DIR, f"{tag}_{datetime.now().strftime('%Y%m%d_%H%M%S')}")
+    th.start()
+
+    benda_names = [b.strip() for b in args.benda.split(",")][:3]
+    sel = {"benda": benda_names[0]}
+
+    if args.no_gui or args.fast:
+        while th.is_alive():
+            time.sleep(0.1)
+    else:
+        import matplotlib.pyplot as plt
+        from matplotlib.animation import FuncAnimation
+        for name in list(plt.rcParams):
+            if name.startswith("keymap."):
+                plt.rcParams[name] = [k for k in plt.rcParams[name]
+                                      if k not in ("1", "2", "3", "y", "t", "q")]
+        fig, (a1, a2) = plt.subplots(2, 1, figsize=(10, 6))
+        fig.canvas.manager.set_window_title("Tahap 4 - kontrol servo")
+        l1, = a1.plot([], [], lw=0.6, color="k")
+        a1.set_xlim(-5, 0)
+        a1.set_ylabel("EMG terfilter (ADC)")
+        l2, = a2.plot([], [], lw=1, color="0.4")
+        l3, = a2.step([], [], where="post", lw=1.6, color="tab:red")
+        a2.axhline(0.6, ls="--", lw=0.6, color="tab:red")
+        a2.axhline(0.4, ls="--", lw=0.6, color="tab:blue")
+        a2.set_xlim(-5, 0)
+        a2.set_ylim(-0.05, 1.05)
+        a2.set_ylabel("P(genggam) / keadaan")
+        big = fig.text(0.5, 0.93, "", ha="center", fontsize=26, weight="bold")
+        info = fig.text(0.01, 0.005, "", fontsize=9, family="monospace")
+        fig.tight_layout(rect=(0, 0.03, 1, 0.88))
+
+        def update(_):
+            if ctrl.error:
+                big.set_text("ERROR")
+                info.set_text(ctrl.error)
+                return
+            if ctrl.done or not th.is_alive():
+                plt.close(fig)
+                return
+            with ctrl.lock:
+                yv = np.array(ctrl.view_y)
+                pv = np.array(ctrl.view_p)
+            if len(yv):
+                l1.set_data((np.arange(len(yv)) - len(yv)) / 500, yv)
+                lim = max(2.0, np.percentile(np.abs(yv), 99.5) * 1.3)
+                a1.set_ylim(-lim, lim)
+            if len(pv):
+                tt = (np.arange(len(pv)) - len(pv)) * DEC_STEP / 500
+                l2.set_data(tt, pv[:, 0])
+                l3.set_data(tt, pv[:, 1])
+            st = "GENGGAM" if ctrl.dec.state else "rileks"
+            cue = f"instruksi: {ctrl.cue.upper()}   |   " if ctrl.cue else ""
+            big.set_text(f"{cue}servo: {st} ({ctrl.angle}°)")
+            big.set_color("tab:red" if ctrl.dec.state else "tab:blue")
+            nb = {b: [0, 0] for b in benda_names}
+            for _, b, h in ctrl.benda_rows:
+                nb[b][0] += 1
+                nb[b][1] += h == "berhasil"
+            info.set_text(f"benda aktif: {sel['benda']}  |  " +
+                          "  ".join(f"{b}: {k}/{n}" for b, (n, k) in nb.items()) +
+                          "  |  1/2/3 pilih benda, y berhasil, t gagal, q selesai")
+
+        def on_key(ev):
+            k = (ev.key or "").lower()
+            if k in ("1", "2", "3") and int(k) <= len(benda_names):
+                sel["benda"] = benda_names[int(k) - 1]
+            elif k in ("y", "t"):
+                ctrl.benda_rows.append((f"{time.perf_counter() - ctrl.t0:.2f}", sel["benda"],
+                                        "berhasil" if k == "y" else "gagal"))
+            elif k == "q":
+                plt.close(fig)
+
+        fig.canvas.mpl_connect("key_press_event", on_key)
+        anim = FuncAnimation(fig, update, interval=50, cache_frame_data=False)  # noqa: F841
+        plt.show()
+
+    stop.set()
+    th.join(timeout=3)
+    if ctrl.error:
+        sys.exit("ERROR: " + ctrl.error)
+    if not ctrl.raw_rows:
+        sys.exit("Tidak ada data.")
+    save_logs(ctrl, base)
+    print(analyze(base))
+    print(f"\nTersimpan: {base}_log.csv (kontrol log), _raw.csv, "
+          f"{'_benda.csv, ' if ctrl.benda_rows else ''}_ringkasan.txt, _latensi.png")
+
+
+if __name__ == "__main__":
+    main()
