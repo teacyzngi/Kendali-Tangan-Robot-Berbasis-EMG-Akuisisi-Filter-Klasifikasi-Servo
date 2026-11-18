@@ -41,7 +41,7 @@ pip install pandas scikit-learn joblib      # untuk emg_ml_robot_hand.py
 | Shield EMG | ditumpuk di atas Arduino; output ke **A0** (jumper ANI_SEL = 1) |
 | Jumper shield | REF_E terpasang, 3.3V/5V di 5V, D4/D9 di D9, ANI_SEL di 1 |
 | Elektroda | merah: pusat otot fleksor lengan bawah; hijau: ujung otot dekat pergelangan; kuning: lengan atas (referensi) |
-| Servo data | pin digital **9** |
+| Servo data | pin digital **9** (servo nomor 2: posisi awal 100°, dibatasi 80–120° di firmware) |
 | Servo VCC / GND | + / − baterai 4×AA (bukan 5V Arduino) |
 | GND Arduino | disatukan dengan − baterai |
 

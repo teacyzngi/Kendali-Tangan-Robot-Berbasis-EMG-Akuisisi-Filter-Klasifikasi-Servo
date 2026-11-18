@@ -78,3 +78,19 @@ Format: tanggal, siapa, apa yang dikerjakan, hasil/angka, masalah, langkah berik
 ### Berikutnya
 - Tahap 3: fitur MAV/RMS/WL/ZC + regresi logistik; rekam ≥ 2 anggota × 20 s × 2 sesi.
 - Rekam data dari anggota kelompok kedua (dengan formulir persetujuan).
+
+---
+
+## 2026-11-18 — Persiapan tahap 4: servo
+
+**Dikerjakan oleh:** (isi nama/NIM)
+
+- Servo pada arm robot: Magic-Q QDS-15RO **nomor 2** → posisi awal 100° (tabel modul),
+  rentang aman 80–120° (maks ±20°).
+- Sudut instruksi (45° terbuka / 70° genggam) berada 55°/30° dari posisi awal → tidak aman untuk
+  servo nomor 2. Perlu dikonfirmasi ke asisten; firmware memakai 100° (rileks) dan 120° (genggam,
+  sementara).
+- Firmware: semua perintah `S<sudut>` dibatasi ke 80–120°; servo di-set ke 100° sebelum `attach`
+  (pulsa pertama sudah aman); fallback threshold lama (salah skala, selalu "genggam")
+  dinonaktifkan sementara → PC diam = servo ke 100°.
+- Belum: tes arah genggam (80° atau 120°), fallback ambang yang benar di Arduino (tahap 4).
