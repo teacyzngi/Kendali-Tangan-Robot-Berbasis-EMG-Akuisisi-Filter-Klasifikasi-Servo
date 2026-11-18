@@ -7,7 +7,7 @@ lalu menggerakkan jari tangan robot (1 servo: 45° = terbuka, 70° = menggenggam
 | Tahap | File | Status |
 |---|---|---|
 | 1. Baca sinyal EMG real-time | `tahap1_realtime_plot.py`, `emg_robot_hand/emg_robot_hand.ino` | selesai |
-| 2. Filter digital | `tahap2_filter.py` | belum |
+| 2. Filter digital | `tahap2_filter.py` | selesai |
 | 3. Persamaan & learning | `tahap3_learning.py` | belum |
 | 4. Keputusan → servo | `tahap4_control.py`, `.ino` | belum |
 
@@ -16,6 +16,7 @@ lalu menggerakkan jari tangan robot (1 servo: 45° = terbuka, 70° = menggenggam
 ```
 emg_robot_hand/emg_robot_hand.ino   firmware Arduino (sampling 500 Hz + oversampling 8x, servo)
 tahap1_realtime_plot.py             tahap 1: plot real-time, rekam berlabel, tabel RMS
+tahap2_filter.py                    tahap 2: rantai filter kausal, Bode, spektrum, envelope
 emg_ml_robot_hand.py                program acuan ML (record / train / run)
 tes_serial_plotter/                 sketch tes Serial Plotter dari modul (9600 baud)
 data/                               rekaman: CSV, screenshot 10 s (PNG), ringkasan (TXT)
@@ -128,3 +129,35 @@ Rekaman `data/tahap1_20261118_184733` (ringkasan: `..._ringkasan_trim1s.txt`):
 Konfirmasi `data/tahap1_20261118_185012`: 6,0× setelah notch (mentah 1,0× karena dengung 50 Hz
 lebih besar saat itu). RMS dihitung pada kondisi tunak (1 s transisi di awal tiap segmen dibuang).
 Trimmer biru di shield tidak mengubah gain; gain yang dipakai adalah gain bawaan shield.
+
+## Tahap 2 — filter digital
+
+Keluaran sensor: **mentah** (EMG dikuatkan, berayun di sekitar offset ~511 ADC). Rantai kausal:
+
+```
+x -> band-pass Butterworth 20-150 Hz orde 4 -> notch 50 Hz (Q=4) -> notch 100 Hz (Q=8) -> y
+y -> |y| -> LPF Butterworth orde 2, 3 Hz -> envelope
+```
+
+```
+python tahap2_filter.py --bode                              # respons frekuensi & delay grup
+python tahap2_filter.py                                     # rekaman default (185012)
+python tahap2_filter.py --csv data/tahap1_xxx.csv           # rekaman lain
+python tahap2_filter.py --env-fc 5                          # coba cutoff envelope lain
+```
+
+Kelas `EMGFilter` (per-paket, state dibawa antar-paket) siap dipakai real-time di tahap 4.
+Keluaran: `data/tahap2_bode.png`, `data/tahap2_<rekaman>_sinyal.png` (mentah vs terfilter vs
+envelope), `_spektrum.png` (Welch sebelum/sesudah), `_ringkasan.txt`.
+
+### Hasil tahap 2 (rekaman 185012)
+
+| Target | Hasil |
+|---|---|
+| Komponen 50 Hz turun ≥ 20 dB | desain ≥ 26,4 dB di 49,7–50,3 Hz; data nyata 35,2 dB |
+| Delay grup < 20 ms | rantai band-pass + notch: maks 18,6 ms di pita lolos (median 6,8 ms) |
+| Envelope halus tanpa lubang | 0 % sampel genggam di bawah level rileks |
+
+Rasio RMS genggam/rileks naik dari 1,0× (mentah) menjadi 15,1× (terfilter). Delay grup LPF
+envelope 3 Hz = 75 ms, dilaporkan terpisah (envelope sengaja dihaluskan; jauh di bawah batas
+latensi tahap 4 < 400 ms).

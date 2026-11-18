@@ -1,0 +1,31 @@
+Rantai filter: band-pass Butterworth 20-150 Hz orde 4 + notch 50 Hz Q=4 + notch 100 Hz Q=8 | envelope: |y| -> LPF Butterworth orde 2 fc=3 Hz
+
+| f (Hz) | 5 | 10 | 20 | 30 | 45 | 55 | 70 | 90 | 120 | 150 | 200 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| |H| (dB) | -25.8 | -13.6 | -3.1 | -0.7 | -3.9 | -4.4 | -0.7 | -1.6 | -1.0 | -3.1 | -15.5 |
+| delay grup (ms) | 11.9 | 13.8 | 15.2 | 10.9 | 20.9 | 18.4 | 5.9 | 10.4 | 5.6 | 4.2 | 2.6 |
+
+Redaman 50 Hz (rentang 49.7-50.3 Hz): minimal 26.4 dB  (target >= 20 dB)
+Delay grup rantai di pita lolos (|H| >= -3 dB, 20-149 Hz): median 6.8 ms, maks 18.6 ms  (target < 20 ms)
+Delay grup puncak (di dalam takik notch, sinyal di sana dibuang): 29.4 ms
+Delay grup envelope LPF 3 Hz (DC): 75.1 ms
+
+Rekaman: data\tahap1_20261118_185012.csv  (29.1 s)
+
+Kondisi tunak (1 s transisi di awal segmen dibuang):
+| Sinyal | RMS rileks (ADC) | RMS genggam (ADC) | Rasio |
+|---|---|---|---|
+| mentah (offset dihapus) | 7.35 | 7.28 | 1.0x |
+| band-pass + notch | 0.25 | 3.74 | 15.1x |
+| envelope LPF 3 Hz (rata-rata) | 0.20 | 2.73 | 13.7x |
+
+Puncak dengung pada data nyata (segmen rileks): 50.05 Hz, turun 35.2 dB setelah filter (target >= 20 dB)
+Tonjolan dengung di atas lantai noise sebelum filter: 32.8 dB (cukup untuk mengukur penurunan >= 20 dB)
+Lubang envelope (sampel genggam-tunak di bawah P99 envelope rileks = 0.44 ADC): genggam 1: 0.0% (min 1.37); genggam 2: 0.0% (min 0.76); genggam 3: 0.0% (min 1.61)
+
+Cek target minimum tahap 2:
+  [LULUS] komponen 50 Hz turun >= 20 dB (desain, 49.7-50.3 Hz): 26.4 dB
+  [LULUS] komponen 50 Hz turun >= 20 dB (data nyata): 35.2 dB
+  [LULUS] delay grup rantai band-pass + notch < 20 ms di pita lolos: maks 18.6 ms
+  [info] delay grup envelope LPF 3 Hz: 75.1 ms
+  [LULUS] envelope tanpa lubang saat genggam (maks 0.0% sampel di bawah level rileks)

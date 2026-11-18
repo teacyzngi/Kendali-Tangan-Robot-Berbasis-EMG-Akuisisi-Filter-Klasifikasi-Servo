@@ -47,6 +47,34 @@ Format: tanggal, siapa, apa yang dikerjakan, hasil/angka, masalah, langkah berik
   genggam ditahan, RMS kondisi tunak.
 - Gain shield tetap (trimmer biru tidak berpengaruh); amplitudo EMG di A0 hanya beberapa LSB.
 
+---
+
+## 2026-11-18 — Tahap 2: filter digital
+
+**Dikerjakan oleh:** (isi nama/NIM)
+**Alat bantu:** Claude Code (asisten AI) untuk penulisan kode dan analisis data.
+
+### Dasar desain (dari data tahap 1)
+- Spektrum: sinyal otot ~15–120 Hz (SNR 17–26 dB); < 10 Hz gerak/drift; > 150 Hz noise ADC.
+- Frekuensi dengung terukur 49,93–50,29 Hz → notch harus tetap ≥ 20 dB pada ±0,3 Hz.
+
+### Pilihan yang dicoba
+| Pilihan | Hasil | Keputusan |
+|---|---|---|
+| notch Q=20 (tahap 1) | hanya 12,6 dB bila meleset 0,3 Hz | ditolak |
+| notch Q=5 | 24,4 dB, tapi delay grup tepi takik 21,2 ms | ditolak |
+| notch Q=4 + band-pass orde 4 | 26,4 dB, delay maks 18,3 ms | dipakai |
+| band-pass orde 6 | delay di 20 Hz 24 ms | ditolak |
+| envelope LPF 3/5/8/10 Hz, RMS 100/200 ms | LPF 3 Hz paling sedikit lubang | LPF 3 Hz |
+| + notch 100 Hz Q=8 | rasio 12,1× → 15,1×, delay +0,3 ms | dipakai |
+
+### Hasil (rekaman 185012)
+- 50 Hz: desain ≥ 26,4 dB; data nyata turun 35,2 dB.
+- Delay grup rantai di pita lolos: maks 18,6 ms, median 6,8 ms. Envelope LPF 3 Hz: 75 ms.
+- Envelope: 0 % lubang. Rasio RMS genggam/rileks: mentah 1,0× → terfilter 15,1×.
+- Rekaman 184733: dengung terlalu kecil (13,8 dB di atas noise) untuk membuktikan turun 20 dB;
+  genggam ke-2 melemah sehingga envelope 2,5 % di bawah level rileks.
+
 ### Berikutnya
-- Tahap 2: band-pass + notch + envelope kausal, Bode, spektrum Welch, delay grup < 20 ms.
+- Tahap 3: fitur MAV/RMS/WL/ZC + regresi logistik; rekam ≥ 2 anggota × 20 s × 2 sesi.
 - Rekam data dari anggota kelompok kedua (dengan formulir persetujuan).
