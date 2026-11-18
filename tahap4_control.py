@@ -13,10 +13,13 @@ koefisien filter tahap 2):
     -> histeresis : h = 1 bila P > 0.6, h = 0 bila P < 0.4, selain itu h tetap
     -> voting asimetris (anti-getar):
          rileks -> genggam bila VOTE_ON keputusan h terakhir semuanya 1   (default 1: cepat)
-         genggam -> rileks bila VOTE_OFF keputusan h terakhir semuanya 0  (default 15 = 300 ms)
-         setelah berpindah, keadaan ditahan minimal HOLD (default 300 ms)
-       Dipilih dari replay 4 rekaman tahap 3 (24 kontraksi): voting mayoritas 3 per 50 ms
-       -> 13.3 gerakan salah/2 menit; desain ini -> 3.9/2 menit, latensi median 188 ms.
+         genggam -> rileks bila VOTE_OFF keputusan h terakhir semuanya 0  (default 50 = 1000 ms)
+         servo minimal menutup HOLD_GRIP (300 ms); setelah membuka dikunci HOLD_RELAX (800 ms)
+         karena membuka tangan secara aktif juga memunculkan lonjakan EMG
+       Alasan: sinyal genggam meluruh setelah ~1 s walau tangan masih mengepal, dan membuka
+       tangan secara aktif juga memunculkan EMG. Uji live pertama (lepas 300 ms) -> 41 gerakan
+       salah/2 menit; replay data yang sama dengan lepas 1000 ms -> 1.9/2 menit, p95 tetap
+       171 ms. Konsekuensi: tangan robot membuka ~1 s setelah otot dilepas.
     -> kirim "S<sudut>" saat keadaan berubah + keep-alive tiap 250 ms
        (Arduino kembali ke fallback ambang miliknya bila tidak ada perintah > 1 s)
 
@@ -59,8 +62,10 @@ GRIP_ANGLE   = 120
 KEEPALIVE_S  = 0.25
 DEC_STEP     = 10       # keputusan tiap 10 sampel = 20 ms
 VOTE_ON      = 1
-VOTE_OFF_MS  = 300
-HOLD_MS      = 300
+VOTE_OFF_MS  = 1000     # uji live 205941: 300 ms -> 41 gerakan salah/2 mnt; 1000 ms -> 1.9
+HOLD_GRIP_MS  = 300    # servo minimal menutup sekian ms
+HOLD_RELAX_MS = 800    # setelah membuka, dikunci sekian ms (lonjakan EMG saat membuka tangan);
+                       # uji live 210922: 300 ms -> 5.6 gerakan salah/2 mnt, 800 ms -> 0
 READY_S      = 5.0
 PROTO_RELAX_S, PROTO_GRIP_S = 3.0, 3.0
 LATE_S       = 1.0      # toleransi otot terlambat lemas / reaksi terlambat (gerakan salah)
@@ -107,15 +112,16 @@ def make_filter():
 
 
 class Decider:
-    def __init__(self, model, vote_on=VOTE_ON, vote_off_ms=VOTE_OFF_MS, hold_ms=HOLD_MS,
-                 dec_ms=DEC_STEP * 2):
+    def __init__(self, model, vote_on=VOTE_ON, vote_off_ms=VOTE_OFF_MS,
+                 hold_grip_ms=HOLD_GRIP_MS, hold_relax_ms=HOLD_RELAX_MS, dec_ms=DEC_STEP * 2):
         self.mu, self.sd = np.array(model["mu"]), np.array(model["sd"])
         self.w, self.b0 = np.array(model["w"]), float(model["b0"])
         self.thr = float(model["zc_thr"])
         self.p_grip, self.p_relax = model["p_grip"], model["p_relax"]
         self.vote_on = max(1, int(vote_on))
         self.vote_off = max(1, round(vote_off_ms / dec_ms))
-        self.hold = round(hold_ms / dec_ms)
+        self.hold_grip = round(hold_grip_ms / dec_ms)
+        self.hold_relax = round(hold_relax_ms / dec_ms)
         self.c_on = self.c_off = 0
         self.since_switch = 10 ** 9
         self.h = 0
@@ -139,12 +145,26 @@ class Decider:
         self.c_on = self.c_on + 1 if self.h == 1 else 0     # suara berturut-turut
         self.c_off = self.c_off + 1 if self.h == 0 else 0
         self.since_switch += 1
-        if self.since_switch >= self.hold:                  # periode tahan
-            if self.state == 0 and self.c_on >= self.vote_on:
-                self.state, self.since_switch = 1, 0
-            elif self.state == 1 and self.c_off >= self.vote_off:
-                self.state, self.since_switch = 0, 0
+        if self.state == 0 and self.since_switch >= self.hold_relax and self.c_on >= self.vote_on:
+            self.state, self.since_switch = 1, 0
+        elif self.state == 1 and self.since_switch >= self.hold_grip and self.c_off >= self.vote_off:
+            self.state, self.since_switch = 0, 0
         return p, f
+
+
+def protocol_status(t, cycles):
+    """(label, sisa_detik, nomor_kontraksi) untuk tampilan hitung mundur."""
+    if t < READY_S:
+        return "siap", READY_S - t, 0
+    k = t - READY_S
+    period = PROTO_RELAX_S + PROTO_GRIP_S
+    idx = int(k // period)
+    if idx >= cycles:
+        return "rileks", max(0.0, cycles * period + PROTO_RELAX_S - k), cycles
+    r = k - idx * period
+    if r < PROTO_RELAX_S:
+        return "rileks", PROTO_RELAX_S - r, idx + 1
+    return "genggam", period - r, idx + 1
 
 
 def protocol_cue(t, cycles):
@@ -166,7 +186,8 @@ class Controller:
         self.model, self.args = model, args
         self.win, self.step = int(model["window"]), DEC_STEP
         self.filt = make_filter()
-        self.dec = Decider(model, args.vote_on, args.vote_off_ms, args.hold_ms)
+        self.dec = Decider(model, args.vote_on, args.vote_off_ms, args.hold_grip_ms,
+                           args.hold_relax_ms)
         self.ybuf = deque(maxlen=self.win)
         self.n = 0
         self.since = 0
@@ -185,8 +206,13 @@ class Controller:
 
     # ---- serial ----
     def send(self, angle, now):
-        if self.ser is not None:
-            self.ser.write(f"S{int(angle)}\n".encode("ascii"))
+        if self.ser is not None and self.error is None:
+            try:
+                self.ser.write(f"S{int(angle)}\n".encode("ascii"))
+            except Exception as e:                  # USB terputus / Arduino reset
+                self.error = (f"Koneksi serial terputus pada t = {now - (self.t0 or now):.1f} s "
+                              f"({e}). Cek daya servo (harus dari baterai), GND, kabel USB.")
+                self.done = True
         self.last_send = now
 
     def feed(self, vals, fbs, t_arr, labels=None):
@@ -237,7 +263,11 @@ class Controller:
         pending = b""
         try:
             while not stop.is_set() and not self.done:
-                data = self.ser.read(self.ser.in_waiting or 1)
+                try:
+                    data = self.ser.read(self.ser.in_waiting or 1)
+                except Exception as e:                # USB terputus saat membaca
+                    self.error = self.error or f"Koneksi serial terputus ({e})."
+                    break
                 if not data:
                     continue
                 t_arr = time.perf_counter() - self.t0
@@ -256,7 +286,10 @@ class Controller:
                         self.feed(vals, fbs, t_arr)
         finally:
             self.send(RELAX_ANGLE, time.perf_counter())      # kembalikan ke rileks
-            self.ser.close()
+            try:
+                self.ser.close()
+            except Exception:
+                pass
 
     def run_replay(self, path, stop, realtime=True):
         import tahap2_filter as T2
@@ -481,8 +514,10 @@ def main():
                     help="suara berturut-turut untuk masuk GENGGAM (1 suara = 20 ms)")
     ap.add_argument("--vote-off-ms", type=float, default=VOTE_OFF_MS,
                     help="lama semua suara rileks sebelum servo dilepas (ms)")
-    ap.add_argument("--hold-ms", type=float, default=HOLD_MS,
-                    help="keadaan ditahan minimal sekian ms setelah berpindah")
+    ap.add_argument("--hold-grip-ms", type=float, default=HOLD_GRIP_MS,
+                    help="servo minimal menutup sekian ms")
+    ap.add_argument("--hold-relax-ms", type=float, default=HOLD_RELAX_MS,
+                    help="setelah membuka, servo dikunci sekian ms sebelum boleh menutup lagi")
     ap.add_argument("--benda", default="benda1,benda2,benda3", help="nama 3 benda uji")
     ap.add_argument("--no-gui", action="store_true")
     args = ap.parse_args()
@@ -537,7 +572,8 @@ def main():
         a2.set_xlim(-5, 0)
         a2.set_ylim(-0.05, 1.05)
         a2.set_ylabel("P(genggam) / keadaan")
-        big = fig.text(0.5, 0.93, "", ha="center", fontsize=26, weight="bold")
+        big = fig.text(0.5, 0.94, "", ha="center", fontsize=30, weight="bold")
+        servo_txt = fig.text(0.5, 0.895, "", ha="center", fontsize=13)
         info = fig.text(0.01, 0.005, "", fontsize=9, family="monospace")
         fig.tight_layout(rect=(0, 0.03, 1, 0.88))
 
@@ -560,10 +596,19 @@ def main():
                 tt = (np.arange(len(pv)) - len(pv)) * DEC_STEP / 500
                 l2.set_data(tt, pv[:, 0])
                 l3.set_data(tt, pv[:, 1])
-            st = "GENGGAM" if ctrl.dec.state else "rileks"
-            cue = f"instruksi: {ctrl.cue.upper()}   |   " if ctrl.cue else ""
-            big.set_text(f"{cue}servo: {st} ({ctrl.angle}°)")
-            big.set_color("tab:red" if ctrl.dec.state else "tab:blue")
+            st = "MENUTUP" if ctrl.dec.state else "terbuka"
+            if args.protocol:                     # instruksi besar + hitung mundur
+                cue, left, k = protocol_status(ctrl.n / 500.0, args.protocol)
+                nxt = {"siap": "rileks", "rileks": "genggam", "genggam": "rileks"}[cue]
+                big.set_text(f"SEKARANG: {cue.upper()}")
+                servo_txt.set_text(f"sisa {left:3.1f} s  ->  berikutnya: {nxt}     "
+                                   f"(kontraksi {k}/{args.protocol})")
+                big.set_color({"genggam": "tab:red", "rileks": "tab:blue"}.get(cue, "gray"))
+            else:
+                big.set_text(f"servo {st}")
+                big.set_color("tab:red" if ctrl.dec.state else "tab:blue")
+                servo_txt.set_text(f"servo: {st} ({ctrl.angle}°)   P(genggam) = "
+                                   f"{pv[-1, 0] if len(pv) else 0:.2f}")
             nb = {b: [0, 0] for b in benda_names}
             for _, b, h in ctrl.benda_rows:
                 nb[b][0] += 1
@@ -589,7 +634,7 @@ def main():
     stop.set()
     th.join(timeout=3)
     if ctrl.error:
-        sys.exit("ERROR: " + ctrl.error)
+        print("ERROR: " + ctrl.error)
     if not ctrl.raw_rows:
         sys.exit("Tidak ada data.")
     save_logs(ctrl, base)

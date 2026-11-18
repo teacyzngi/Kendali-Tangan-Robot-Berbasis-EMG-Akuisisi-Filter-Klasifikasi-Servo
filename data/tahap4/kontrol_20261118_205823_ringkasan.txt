@@ -1,0 +1,10 @@
+Log: data\tahap4\kontrol_20261118_205823  (30.0 s, 1492 keputusan, 12 perubahan keadaan servo)
+Kontraksi terpandu: 4; latensi terukur: 2
+Latensi onset EMG -> jari mulai bergerak (termasuk transport serial & pembaruan PWM servo 20 ms):
+  median 133 ms, p95 134 ms, min 132, maks 134 ms
+Gerakan salah: 6 dalam 0.5 menit (= 24.0 per 2 menit); kontraksi tanpa respons: 1
+
+Cek target minimum tahap 4:
+  [LULUS] latensi p95 < 400 ms: 134 ms (n = 2; target n = 20)
+  [BELUM] gerakan salah <= 3 per 2 menit: 24.0
+  [manual] fallback Arduino saat PC diputus: lihat kolom fb di _raw.csv / video
