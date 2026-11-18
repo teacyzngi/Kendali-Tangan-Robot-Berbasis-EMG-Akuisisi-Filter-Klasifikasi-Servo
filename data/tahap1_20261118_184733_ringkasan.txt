@@ -1,0 +1,27 @@
+Sumber data        : COM4 @ 115200 baud
+Jumlah sampel      : 14594  (29.2 s)
+Baris tidak valid  : 0
+Laju rata-rata     : 499.5 sampel/s
+Laju minimum/detik : 496 sampel/s
+Saturasi           : 0 sampel  (0 bacaan ADC mentok 0/1023 (firmware oversampling))
+Rentang ADC        : 491.00 .. 534.00
+
+RMS sinyal MENTAH (offset dihapus):
+| Kondisi | Segmen | Durasi (s) | RMS (ADC) | RMS (mV di A0) | Min-maks |
+|---|---|---|---|---|---|
+| rileks | 4 | 11.1 | 1.39 | 6.81 | 497-521 |
+| genggam | 3 | 11.3 | 4.81 | 23.46 | 491-533 |
+Rasio RMS genggam / rileks = 3.4x
+
+RMS setelah NOTCH 50 Hz (IIR orde-2 kausal, Q=20):
+| Kondisi | Segmen | Durasi (s) | RMS (ADC) | RMS (mV di A0) | Min-maks |
+|---|---|---|---|---|---|
+| rileks | 4 | 11.1 | 1.00 | 4.88 | 497-516 |
+| genggam | 3 | 11.3 | 3.79 | 18.51 | 494-530 |
+Rasio RMS genggam / rileks = 3.8x
+
+Cek target minimum tahap 1:
+  [LULUS] Tanpa saturasi (0/1023)
+  [BELUM] RMS genggam / RMS rileks >= 5x (mentah)
+  [BELUM] RMS genggam / RMS rileks >= 5x (setelah notch 50 Hz)
+  [LULUS] >= 490 sampel/s diterima (rata-rata; minimum per detik hanya info, bisa turun +-10 karena data datang per paket)

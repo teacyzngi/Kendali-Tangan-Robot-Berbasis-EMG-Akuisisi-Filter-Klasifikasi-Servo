@@ -1,0 +1,19 @@
+Sumber data        : COM4 @ 115200 baud
+Jumlah sampel      : 53528  (107.2 s)
+Baris tidak valid  : 0
+Laju rata-rata     : 499.4 sampel/s
+Laju minimum/detik : 494 sampel/s
+Saturasi           : 59 sampel = 0, 459 sampel = 1023
+Rentang ADC        : 0 .. 1023
+
+| Kondisi | Segmen | Durasi (s) | RMS (ADC) | RMS (mV di A0) | Min-maks ADC |
+|---|---|---|---|---|---|
+| rileks | 1 | 12.8 | 297.46 | 1452.46 | 27-922 |
+| genggam | 1 | 39.1 | 303.42 | 1481.56 | 0-1023 |
+
+Rasio RMS genggam / rileks = 1.0x
+
+Cek target minimum tahap 1:
+  [BELUM] Tanpa saturasi (0/1023)
+  [BELUM] RMS genggam / RMS rileks >= 5x
+  [LULUS] >= 490 sampel/s diterima (rata-rata; minimum per detik hanya info, bisa turun +-10 karena data datang per paket)

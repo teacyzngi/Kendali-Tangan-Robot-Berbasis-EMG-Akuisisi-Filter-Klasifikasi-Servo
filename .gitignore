@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Model hasil training (dibuat ulang dengan: python emg_ml_robot_hand.py train)
+*.joblib
+
+# Driver USB-serial pihak ketiga (bukan bagian proyek)
+CH341SER/
+CH341SER.ZIP
+
+# Foto lembar tugas (dokumen dosen, tidak perlu di repositori)
+*.jpeg
+*.jpg
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
