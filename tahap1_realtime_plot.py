@@ -422,6 +422,9 @@ def main():
                     help="durasi RILEKS per siklus protokol (s)")
     ap.add_argument("--grip", type=float, default=PROTO_GRIP_S,
                     help="durasi GENGGAM per siklus protokol (s)")
+    ap.add_argument("--name", default="tahap1",
+                    help="awalan nama file di data/, mis. tahap3/budi_sesi1 "
+                         "-> data/tahap3/budi_sesi1_<tanggal>_<jam>.csv")
     ap.add_argument("--trim", type=float, default=TRIM_S,
                     help="detik transisi yang dibuang di awal tiap segmen untuk tabel RMS")
     ap.add_argument("--no-notch", action="store_true",
@@ -450,7 +453,8 @@ def main():
 
     os.makedirs(DATA_DIR, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    base = os.path.join(DATA_DIR, f"tahap1_{stamp}")
+    base = os.path.join(DATA_DIR, f"{args.name}_{stamp}")
+    os.makedirs(os.path.dirname(base), exist_ok=True)
 
     # Lepaskan tombol bawaan matplotlib yang bentrok (s=save, g=grid, r=home, q=quit)
     for name in list(plt.rcParams):

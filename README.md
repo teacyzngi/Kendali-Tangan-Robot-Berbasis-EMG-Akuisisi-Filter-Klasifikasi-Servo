@@ -8,7 +8,7 @@ lalu menggerakkan jari tangan robot (1 servo: 45° = terbuka, 70° = menggenggam
 |---|---|---|
 | 1. Baca sinyal EMG real-time | `tahap1_realtime_plot.py`, `emg_robot_hand/emg_robot_hand.ino` | selesai |
 | 2. Filter digital | `tahap2_filter.py` | selesai |
-| 3. Persamaan & learning | `tahap3_learning.py` | belum |
+| 3. Persamaan & learning | `tahap3_learning.py` | kode siap, menunggu data 2 subjek × 2 sesi |
 | 4. Keputusan → servo | `tahap4_control.py`, `.ino` | belum |
 
 ## Struktur folder
@@ -17,6 +17,7 @@ lalu menggerakkan jari tangan robot (1 servo: 45° = terbuka, 70° = menggenggam
 emg_robot_hand/emg_robot_hand.ino   firmware Arduino (sampling 500 Hz + oversampling 8x, servo)
 tahap1_realtime_plot.py             tahap 1: plot real-time, rekam berlabel, tabel RMS
 tahap2_filter.py                    tahap 2: rantai filter kausal, Bode, spektrum, envelope
+tahap3_learning.py                  tahap 3: fitur MAV/RMS/WL/ZC + regresi logistik, validasi
 emg_ml_robot_hand.py                program acuan ML (record / train / run)
 tes_serial_plotter/                 sketch tes Serial Plotter dari modul (9600 baud)
 data/                               rekaman: CSV, screenshot 10 s (PNG), ringkasan (TXT)
@@ -161,3 +162,38 @@ envelope), `_spektrum.png` (Welch sebelum/sesudah), `_ringkasan.txt`.
 Rasio RMS genggam/rileks naik dari 1,0× (mentah) menjadi 15,1× (terfilter). Delay grup LPF
 envelope 3 Hz = 75 ms, dilaporkan terpisah (envelope sengaja dihaluskan; jauh di bawah batas
 latensi tahap 4 < 400 ms).
+
+## Tahap 3 — persamaan & learning
+
+### Merekam data (≥ 2 anggota × ≥ 20 s per kelas × 2 sesi)
+
+Pakai kode subjek (mis. `subjek1`), bukan nama asli. Setiap subjek mengisi formulir persetujuan.
+
+```
+python tahap1_realtime_plot.py --protocol 6 --relax 5 --grip 5 --name tahap3/subjek1_sesi1
+# lepas ketiga elektroda, pasang elektroda baru di posisi yang sama, tunggu 1-2 menit
+python tahap1_realtime_plot.py --protocol 6 --relax 5 --grip 5 --name tahap3/subjek1_sesi2
+# ulangi untuk subjek2
+```
+
+Protokol ini: 6 × (rileks 5 s + genggam 5 s) + rileks 5 s = 70 s, memberi 24 s genggam dan
+28 s rileks kondisi tunak per sesi (1 s transisi tiap segmen dibuang).
+
+### Melatih & memvalidasi
+
+```
+python tahap3_learning.py
+```
+
+Fitur dihitung pada sinyal tahap 2 (band-pass + notch, kausal), jendela 200 ms geser 50 ms:
+
+```
+MAV = (1/N) Σ|y[n]|        RMS = √((1/N) Σ y[n]²)        WL = Σ|y[n] − y[n−1]|
+ZC  = #{n : y[n]·y[n−1] < 0 dan |y[n] − y[n−1]| > thr},  thr = 3·std(Δy) rileks data latih
+z   = b0 + Σ wi·(fi − μi)/σi          P(genggam) = 1 / (1 + e^(−z))
+```
+
+Validasi: (1) 5-fold berkelompok per segmen pada sesi 1 (jendela yang tumpang-tindih dari satu
+segmen tidak terpisah ke latih & uji), (2) latih sesi 1 → uji sesi 2, (3) pembanding ambang
+tunggal MAV. Keluaran: `data/tahap3_model.json` (dipakai tahap 4), `data/tahap3_fitur.png`,
+`_confusion.png`, `_probabilitas.png`, `_ringkasan.txt`.
