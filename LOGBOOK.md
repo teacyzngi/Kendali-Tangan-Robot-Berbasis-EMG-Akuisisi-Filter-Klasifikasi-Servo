@@ -127,3 +127,6 @@ Belum: subjek2 sesi 2.
   karena saat rileks hampir tidak ada perpotongan nol di atas ambang noise; MAV/RMS/WL saling
   berkorelasi 0,99–1,00 sehingga regularisasi L2 membagi bobotnya hampir rata.
 - Grafik P(genggam): ada lonjakan/penurunan sesaat → perlu histeresis + voting di tahap 4.
+- Tes arah servo (`tahap4_control.py --servo-test`, 100° → 120° → 100°): **120° = jari menutup**,
+  100° = terbuka → ANGLE_ACTIVE = SERVO_MAX (120°) sudah benar. Servo diberi daya baterai 4×AA,
+  GND baterai disatukan dengan GND Arduino.
