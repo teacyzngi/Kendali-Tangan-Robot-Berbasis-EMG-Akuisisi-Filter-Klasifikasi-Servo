@@ -130,3 +130,25 @@ Belum: subjek2 sesi 2.
 - Tes arah servo (`tahap4_control.py --servo-test`, 100° → 120° → 100°): **120° = jari menutup**,
   100° = terbuka → ANGLE_ACTIVE = SERVO_MAX (120°) sudah benar. Servo diberi daya baterai 4×AA,
   GND baterai disatukan dengan GND Arduino.
+
+---
+
+## 2026-11-18 — Tahap 4: uji live protokol 20 kontraksi
+
+**Dikerjakan oleh:** (isi nama/NIM)
+
+| Sesi | Pengaturan anti-getar | Durasi | Latensi median / p95 | Gerakan salah | Catatan |
+|---|---|---|---|---|---|
+| 205726, 205823, 210307, 210550, 210628, 210823 | bervariasi | 7–39 s | – | – | berhenti di tengah (jendela ditutup / instruksi membingungkan / USB putus sekali) |
+| 205941 | lepas 300 ms, kunci 300 ms | 128 s | 115 / 171 ms | 44 | sinyal genggam meluruh → servo membuka di tengah genggam |
+| 210922 | lepas 1000 ms, kunci 300 ms | 128 s | 97 / 150 ms | 6 | lonjakan EMG saat membuka tangan → servo menutup lagi |
+| 211516 | lepas 1000 ms, kunci 800 ms (final) | 128 s | 121 / 192 ms | 16 | sinyal buruk: rileks RMS 0,5–2,0, genggam 1,4–2,9 (elektroda > 1 jam, otot lelah) |
+
+- Replay 205941 & 210922 dengan pengaturan final: 40 perpindahan, 0 gerakan salah, p95 178/267 ms.
+- Memperpanjang waktu lepas (1,5–2 s) menurunkan gerakan salah 211516 tetapi p95 naik ke
+  421–1022 ms → pengaturan final dipertahankan.
+- Tampilan instruksi diperbaiki ("SEKARANG: …", sisa waktu, instruksi berikutnya) setelah subjek
+  sempat mengepal pada fase yang salah.
+
+Belum: sesi live dengan elektroda baru, uji benda 3 × 10 (spidol, breadboard, botol 4 cm),
+uji fallback (PC diputus).
