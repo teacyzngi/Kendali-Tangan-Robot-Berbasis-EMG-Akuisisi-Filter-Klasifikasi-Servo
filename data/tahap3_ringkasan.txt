@@ -4,36 +4,37 @@ Data: data\tahap3   jendela 200 ms, geser 50 ms, 1 s transisi dibuang
 |---|---|---|---|---|---|
 | subjek1 | 1 | 1 | 27.9 | 24.1 | 993 |
 | subjek1 | 2 | 1 | 28.0 | 24.0 | 995 |
+| subjek2 | 1 | 1 | 28.0 | 24.0 | 994 |
 
 Persamaan hasil latih (seluruh data sesi 1, satuan fitur: ADC; ZC: jumlah):
-  thr ZC = 3 x std(diff) rileks = 0.414 ADC
-  z = +0.819 +1.744*(MAV-1.319)/1.403 +1.738*(RMS-1.657)/1.759 +1.658*(WL-83.649)/86.380 +2.693*(ZC-9.304)/9.814
+  thr ZC = 3 x std(diff) rileks = 1.002 ADC
+  z = +1.910 +3.674*(MAV-1.411)/1.431 +1.282*(RMS-1.815)/1.833 +1.185*(WL-82.640)/80.708 +1.286*(ZC-7.019)/7.713
   P(genggam) = 1 / (1 + e^(-z))
-  (selisih maks dengan scikit-learn: 6.9e-18)
+  (selisih maks dengan scikit-learn: 2.2e-16)
 
 | Fitur | mu | s | w (terstandar) | Cohen d genggam vs rileks |
 |---|---|---|---|---|
-| MAV | 1.319 | 1.403 | +1.744 | 4.4 |
-| RMS | 1.657 | 1.759 | +1.738 | 4.4 |
-| WL | 83.649 | 86.380 | +1.658 | 4.3 |
-| ZC | 9.304 | 9.814 | +2.693 | 9.0 |
+| MAV | 1.411 | 1.431 | +3.674 | 2.9 |
+| RMS | 1.815 | 1.833 | +1.282 | 2.9 |
+| WL | 82.640 | 80.708 | +1.185 | 2.9 |
+| ZC | 7.019 | 7.713 | +1.286 | 3.7 |
 
 Korelasi antar-fitur (sesi 1):
          MAV    RMS     WL     ZC
-  MAV   1.00   1.00   0.99   0.90
-  RMS   1.00   1.00   0.99   0.90
-   WL   0.99   0.99   1.00   0.92
-   ZC   0.90   0.90   0.92   1.00
+  MAV   1.00   1.00   0.98   0.87
+  RMS   1.00   1.00   0.98   0.86
+   WL   0.98   0.98   1.00   0.92
+   ZC   0.87   0.86   0.92   1.00
 
-Validasi silang 5-fold berkelompok per segmen (sesi 1): akurasi 100.0% (per fold 100%, 100%, 100%, 100%, 100%)
-  confusion [[rileks->rileks, rileks->genggam], [genggam->rileks, genggam->genggam]] = [[534, 0], [0, 459]]
-  pembanding ambang tunggal MAV: 100.0%
+Validasi silang 5-fold berkelompok per segmen (sesi 1): akurasi 96.2% (per fold 99%, 98%, 99%, 100%, 84%)
+  confusion [[rileks->rileks, rileks->genggam], [genggam->rileks, genggam->genggam]] = [[1053, 16], [59, 859]]
+  pembanding ambang tunggal MAV: 96.0%
 Sesi 2 (elektroda dipasang ulang, model dari sesi 1): akurasi 98.1%  [subjek1: 98.1%]
   confusion = [[517, 19], [0, 459]]
-  pembanding ambang tunggal MAV (0.784 ADC): 97.3%
+  pembanding ambang tunggal MAV (0.913 ADC): 98.0%
   jendela dengan 0.4 < P < 0.6 (zona histeresis): 0.1%
 
 Cek target minimum tahap 3:
-  [BELUM] data >= 2 subjek x 20 s tunak per kelas x 2 sesi (subjek: subjek1)
-  [LULUS] akurasi CV >= 95%: 100.0%
+  [BELUM] data >= 2 subjek x 20 s tunak per kelas x 2 sesi (subjek: subjek1, subjek2)
+  [LULUS] akurasi CV >= 95%: 96.2%
   [LULUS] akurasi sesi kedua >= 85%: 98.1%
