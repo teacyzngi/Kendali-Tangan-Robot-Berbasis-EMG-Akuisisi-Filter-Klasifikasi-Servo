@@ -1,0 +1,10 @@
+Log: data\tahap4\kontrol_20261123_145818  (62.7 s, 3125 keputusan, 16 perubahan keadaan servo)
+
+| Benda | Uji | Berhasil | Persentase |
+|---|---|---|---|
+| lipstik | 8 | 6 | 75% |
+| total | 8 | 6 | 75% |
+
+Cek target minimum tahap 4:
+  [BELUM] keberhasilan genggam >= 80 %: 75%
+  [manual] fallback Arduino saat PC diputus: lihat kolom fb di _raw.csv / video
