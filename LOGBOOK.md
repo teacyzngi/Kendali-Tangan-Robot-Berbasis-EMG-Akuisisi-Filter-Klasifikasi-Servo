@@ -184,3 +184,25 @@ kedua target; uji benda; uji fallback.
   **latensi median 158 ms, p95 242 ms (n = 20)**; **0 gerakan salah dalam 2,1 menit**;
   40 perpindahan servo (tepat 20 tutup + 20 buka), 0 kontraksi tanpa respons.
 - Pelajaran: kualitas elektroda/sinyal (rasio ≥ 5× pada cek 22 s) menentukan hasil tahap 4.
+
+### 2026-11-23 — uji benda (otomatis)
+
+Mode `--uji-benda`: tiap episode servo menutup→membuka = 1 percobaan (otomatis), pengamat klik
+GAGAL bila benda tidak terangkat/lolos/jatuh. Kriteria waktu diubah oleh kelompok selama sesi:
+
+| Sesi | Benda | Lepas | Kriteria waktu | Hasil |
+|---|---|---|---|---|
+| 145037 (klik manual) | lipstik | 2 s | 3 s | 5 klik untuk 4 genggaman → tidak dipakai |
+| 145623 | lipstik | 2 s | 3 s | 2/4 |
+| 145818 | lipstik | 2 s | 3 s | 6/8 |
+| 150229 | lipstik, spidol | 1 s | 3 s | 4/20 |
+| 150454 | lipstik | 1 s | 3 s | 1/7 |
+| 150721 | lipstik, spidol | 1 s | 2 s | 7/13 |
+| 150840 | lipstik | 1 s | 2 s | 6/10 |
+| 151520 (sampai 10 berhasil) | lipstik | 1 s | 2 s | 4/8 |
+
+- Percobaan gagal hampir selalu karena servo membuka terlalu awal (menutup 1,0–2,0 s): sinyal
+  genggam meluruh di tengah kepalan sehingga P < 0,4 selama 1 s.
+- Kriteria terakhir (atas keputusan kelompok): servo menutup ≥ 1 s DAN benda tidak jatuh menurut
+  pengamat. Catatan: dengan lepas 1 s servo minimal menutup ±1,3 s, sehingga kriteria waktu
+  praktis selalu terpenuhi; keberhasilan ditentukan oleh penilaian pengamat (klik GAGAL).
