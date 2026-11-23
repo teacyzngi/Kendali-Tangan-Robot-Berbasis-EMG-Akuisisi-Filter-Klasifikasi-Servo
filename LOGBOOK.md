@@ -301,3 +301,11 @@ Catatan kejujuran untuk laporan:
   dua titik (OFF = r + 0,35(g−r), ON = r + 0,6(g−r)) → 78 perubahan; tahan lepas 1000 ms → 12 perubahan
   tetapi servo menutup 90 % waktu rileks. Kesimpulan sementara: detektor ambang 1 kanal di Arduino adalah
   mode cadangan berkualitas lebih rendah daripada model PC (sesi PC 140541: 0 gerakan salah).
+
+#### Uji fallback B: USB dicabut (23 Nov sore)
+- Arduino diberi daya PSU 7,6 V lewat VIN, GND PSU bersama GND Arduino dan servo, sinyal servo D9,
+  kabel USB ke laptop dicabut. Percobaan pertama servo tidak mengikuti; setelah sambungan/daya
+  diperiksa ulang, servo mengikuti genggam/rileks dari detektor fallback Arduino (pengamatan kelompok).
+- Tidak ada data serial (tanpa PC); bukti = video. Kode Arduino identik dengan uji A (160411), jadi
+  perilaku detektor (latensi, gerakan salah) mengacu ke analisis uji A.
+- TODO: isi penyebab percobaan pertama gagal + nama file video.
