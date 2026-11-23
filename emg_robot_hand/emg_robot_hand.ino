@@ -29,7 +29,7 @@
 #define SERVO_MIN     (SERVO_INIT - 20)   // batas aman modul
 #define SERVO_MAX     (SERVO_INIT + 20)
 #define ANGLE_RELAX   SERVO_INIT          // tangan lurus/terbuka
-#define ANGLE_ACTIVE  SERVO_MAX           // ganti ke SERVO_MIN bila arah genggam terbalik
+#define ANGLE_ACTIVE  SERVO_MAX           // genggam 120 derajat (18 Nov: 120 = menutup)
 
 #define BAUD          115200
 #define SAMPLE_US     2000      // 2000 us -> 500 Hz

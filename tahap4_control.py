@@ -24,6 +24,7 @@ koefisien filter tahap 2):
        (Arduino kembali ke fallback ambang miliknya bila tidak ada perintah > 1 s)
 
 Servo nomor 2: rileks 100 derajat, genggam 120 derajat (firmware membatasi 80..120).
+(18 Nov: 120 = menutup; 23 Nov sempat dicoba 80 lalu dikembalikan ke 120; ubah dengan --grip-angle.)
 
 Cara pakai:
   python tahap4_control.py --servo-test             # gerakkan servo pelan 100->120->100 (cek arah)
@@ -58,7 +59,7 @@ MODEL_PATH = os.path.join(DATA_DIR, "tahap3_model.json")
 
 BAUD         = 115200
 RELAX_ANGLE  = 100
-GRIP_ANGLE   = 120
+GRIP_ANGLE   = 120      # arah genggam servo nomor 2 (18 Nov: 120 = menutup); ubah dengan --grip-angle
 KEEPALIVE_S  = 0.25
 DEC_STEP     = 10       # keputusan tiap 10 sampel = 20 ms
 VOTE_ON      = 1
@@ -240,7 +241,7 @@ class Controller:
                 now = time.perf_counter()
                 sent = 0
                 if self.dec.state != prev or now - self.last_send >= KEEPALIVE_S:
-                    self.angle = GRIP_ANGLE if self.dec.state else RELAX_ANGLE
+                    self.angle = self.args.grip_angle if self.dec.state else RELAX_ANGLE
                     self.send(self.angle, now)
                     sent = 1 if self.dec.state != prev else 2   # 1 = perubahan, 2 = keep-alive
                 t_log = (self.n - 1) / 500.0 if self.replay else now - self.t0
@@ -284,6 +285,10 @@ class Controller:
                 if vals:
                     with self.lock:
                         self.feed(vals, fbs, t_arr)
+        except Exception as e:                        # jangan sampai thread mati diam-diam
+            import traceback
+            traceback.print_exc()
+            self.error = self.error or f"Error di thread kendali: {e!r}"
         finally:
             self.send(RELAX_ANGLE, time.perf_counter())      # kembalikan ke rileks
             try:
@@ -487,12 +492,15 @@ def save_logs(ctrl, base):
             w.writerows(ctrl.benda_rows)
 
 
-def servo_test(port):
+def servo_test(port, grip):
     import serial
     ser = serial.Serial(port, BAUD, timeout=0.1)
     time.sleep(2.0)
-    print("Servo ke 100 (rileks) lalu naik pelan ke 120 dan kembali. Amati: jari MENUTUP atau MEMBUKA?")
-    seq = [100] * 3 + list(range(100, 121, 5)) + [120, 120] + list(range(120, 99, -5)) + [100]
+    print(f"Servo ke {RELAX_ANGLE} (rileks) lalu pelan ke {grip} dan kembali. "
+          "Amati: jari MENUTUP atau MEMBUKA?")
+    step = 5 if grip > RELAX_ANGLE else -5
+    seq = ([RELAX_ANGLE] * 3 + list(range(RELAX_ANGLE, grip + step, step)) + [grip, grip]
+           + list(range(grip, RELAX_ANGLE - step, -step)) + [RELAX_ANGLE])
     for a in seq:
         ser.write(f"S{a}\n".encode())
         print(f"  S{a}")
@@ -510,6 +518,8 @@ def main():
     ap.add_argument("--fast", action="store_true", help="replay secepat mungkin")
     ap.add_argument("--analyze", help="analisis ulang log (awalan file, tanpa _log.csv)")
     ap.add_argument("--servo-test", action="store_true")
+    ap.add_argument("--grip-angle", type=int, default=GRIP_ANGLE, choices=range(80, 121),
+                    metavar="80..120", help="sudut servo saat genggam (rileks = 100)")
     ap.add_argument("--vote-on", type=int, default=VOTE_ON,
                     help="suara berturut-turut untuk masuk GENGGAM (1 suara = 20 ms)")
     ap.add_argument("--vote-off-ms", type=float, default=VOTE_OFF_MS,
@@ -530,7 +540,7 @@ def main():
         import tahap1_realtime_plot as T1
         port = T1.find_port()
     if args.servo_test:
-        servo_test(port)
+        servo_test(port, args.grip_angle)
         return
 
     with open(args.model, encoding="utf-8") as fh:
@@ -583,6 +593,8 @@ def main():
                 info.set_text(ctrl.error)
                 return
             if ctrl.done or not th.is_alive():
+                print(f"[tutup] otomatis: selesai={ctrl.done}, thread_hidup={th.is_alive()}, "
+                      f"error={ctrl.error}, data={ctrl.n / 500:.1f} s", flush=True)
                 plt.close(fig)
                 return
             with ctrl.lock:
@@ -618,16 +630,24 @@ def main():
                           "  |  1/2/3 pilih benda, y berhasil, t gagal, q selesai")
 
         def on_key(ev):
+            print(f"[tombol] {ev.key!r} pada data {ctrl.n / 500:.1f} s", flush=True)
             k = (ev.key or "").lower()
             if k in ("1", "2", "3") and int(k) <= len(benda_names):
                 sel["benda"] = benda_names[int(k) - 1]
+                print(f"benda aktif -> {sel['benda']}", flush=True)
             elif k in ("y", "t"):
                 ctrl.benda_rows.append((f"{time.perf_counter() - ctrl.t0:.2f}", sel["benda"],
                                         "berhasil" if k == "y" else "gagal"))
+                n = [r for r in ctrl.benda_rows if r[1] == sel["benda"]]
+                print(f"{sel['benda']}: uji ke-{len(n)} {ctrl.benda_rows[-1][2]} "
+                      f"({sum(r[2] == 'berhasil' for r in n)}/{len(n)})", flush=True)
             elif k == "q":
+                print("[tutup] tombol q", flush=True)
                 plt.close(fig)
 
         fig.canvas.mpl_connect("key_press_event", on_key)
+        fig.canvas.mpl_connect("close_event", lambda ev: print(
+            f"[tutup] jendela tertutup (close_event) pada data {ctrl.n / 500:.1f} s", flush=True))
         anim = FuncAnimation(fig, update, interval=50, cache_frame_data=False)  # noqa: F841
         plt.show()
 
