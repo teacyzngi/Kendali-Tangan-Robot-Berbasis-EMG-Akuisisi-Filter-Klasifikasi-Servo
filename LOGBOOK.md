@@ -175,3 +175,12 @@ uji fallback (PC diputus).
 
 Berikutnya: elektroda di perut otot + genggam kuat, ulangi protokol untuk satu sesi yang memenuhi
 kedua target; uji benda; uji fallback.
+
+### 2026-11-23 — sesi final protokol 20 (LULUS)
+
+- Cek sinyal 140356 (elektroda lama): rasio 1,4× → tidak lanjut. Elektroda baru di perut otot:
+  cek sinyal 140502 rasio **6,2×** (rileks 0,51, genggam 3,12 ADC) → lanjut.
+- Protokol 20, genggam 2 s / rileks 4 s, pengaturan final (`140541`):
+  **latensi median 158 ms, p95 242 ms (n = 20)**; **0 gerakan salah dalam 2,1 menit**;
+  40 perpindahan servo (tepat 20 tutup + 20 buka), 0 kontraksi tanpa respons.
+- Pelajaran: kualitas elektroda/sinyal (rasio ≥ 5× pada cek 22 s) menentukan hasil tahap 4.
