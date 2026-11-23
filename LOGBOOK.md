@@ -231,3 +231,20 @@ Catatan kejujuran untuk laporan:
   (servo bergerak tanpa perintah PC), tetapi bolak-balik (19 perubahan dalam 35 s) karena envelope
   rileks 0,64–0,92 ADC berada di sekitar ambang OFF 0,7 dan envelope genggam hanya 0,77–1,32 ADC
   (ambang ON 1,2). Perlu elektroda baru untuk uji fallback yang bersih.
+- 23 Nov 15:33–15:48: enam cek sinyal 22 s (`--protocol 2`) sebelum uji fallback A, semuanya < 5×
+  sehingga uji fallback tidak dijalankan (aturan kelompok: lanjut hanya bila rasio ≥ 5×).
+
+  | Cek | Rasio | Rileks | Genggam | Goyangan 0,5–20 Hz saat rileks (std mentah) | Saturasi |
+  |---|---|---|---|---|---|
+  | 153324 | 2,4× | – | – | 17,2 | 0 |
+  | 153603 (elektroda baru) | 1,9× | 1,37 | 2,55 | 9,8 | 0 |
+  | 154021 (lengan ditopang, kabel diplester) | 4,3× | 1,06 | 4,50 | 8,2 | 0 |
+  | 154136 | 2,6× | 1,32 | 3,44 | 21,9 | 0 |
+  | 154444 | 1,8× | 1,35 | 2,40 | 26,5 | 0 |
+  | 154640 | 1,7× | 1,25 | 2,06 | 41,9 | 16 sampel |
+  | 154830 | 1,6× | 1,51 | 2,35 | 27,0 | 0 |
+
+  Analisis: noise rileks bukan dengung 50 Hz (pita 45–55 Hz justru lebih kecil dari sesi 140502 yang
+  lulus) melainkan goyangan pelan 0,5–20 Hz yang terus membesar (artefak gerak / kontak elektroda
+  memburuk), ditambah amplitudo genggam yang menurun (otot lelah setelah sesi protokol dan 30 uji benda).
+  Uji fallback A/B dijadwalkan ulang dengan elektroda baru dan otot segar.
