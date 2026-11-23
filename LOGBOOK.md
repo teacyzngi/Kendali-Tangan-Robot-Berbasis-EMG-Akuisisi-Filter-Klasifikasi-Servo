@@ -223,3 +223,11 @@ Catatan kejujuran untuk laporan:
 - Sesi lain dengan benda yang sama tetap tercatat: spidol 2/2 (152118, percobaan tambahan),
   tisu 1/1 (152312) dan 5/6 (152429, diulang karena dinilai kurang baik oleh kelompok).
 - Cek sinyal sebelum sesi ini (152007) hanya rasio 1,6×; sesi tetap dijalankan atas keputusan kelompok.
+
+#### Uji fallback (PC diam, `--uji-fallback`)
+- Analisis retrospektif kolom fb sesi 140541 (sinyal baik, rasio 6,2×; detektor Arduino berjalan
+  independen walau PC mengirim perintah): latensi p95 195 ms (19/20), 1,9 gerakan salah/2 menit.
+- Sesi 152923 (PC benar-benar diam, elektroda lama, cek sinyal 1,6×): fallback MENGAMBIL ALIH servo
+  (servo bergerak tanpa perintah PC), tetapi bolak-balik (19 perubahan dalam 35 s) karena envelope
+  rileks 0,64–0,92 ADC berada di sekitar ambang OFF 0,7 dan envelope genggam hanya 0,77–1,32 ADC
+  (ambang ON 1,2). Perlu elektroda baru untuk uji fallback yang bersih.

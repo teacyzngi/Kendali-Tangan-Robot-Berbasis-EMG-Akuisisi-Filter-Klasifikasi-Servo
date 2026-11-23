@@ -1,0 +1,10 @@
+Log: data\tahap4\kontrol_20261123_152923  (34.9 s, SUMBER: fallback Arduino (kolom fb), PC tidak mengirim perintah, 19 perubahan keadaan servo)
+Kontraksi terpandu: 5; latensi terukur: 3
+Latensi onset EMG -> jari mulai bergerak (termasuk transport serial & pembaruan PWM servo 20 ms):
+  median 150 ms, p95 530 ms, min 78, maks 572 ms
+Gerakan salah: 11 dalam 0.6 menit (= 37.8 per 2 menit); kontraksi tanpa respons: 0
+
+Cek target minimum tahap 4:
+  [BELUM] latensi p95 < 400 ms: 530 ms (n = 3; target n = 20)
+  [BELUM] gerakan salah <= 3 per 2 menit: 37.8
+  [manual] fallback Arduino saat PC diputus: lihat kolom fb di _raw.csv / video
