@@ -13,9 +13,13 @@
  *     u[n] = nilai - 512
  *     v[n] = notch50( highpass20( u[n] ) )        2 biquad float (Direct Form II transposed)
  *     e[n] = e[n-1] + (|v[n]| - e[n-1]) / 50       envelope, konstanta waktu 100 ms
- *     genggam bila e > FB_ON selama FB_HOLD sampel; rileks bila e < FB_OFF selama FB_HOLD
- *   Ambang dipilih dari simulasi pada 5 rekaman (2 subjek): ON 1.2 ADC, OFF 0.7 ADC,
- *   tahan 50 ms -> genggam 100 %, rileks 95.7 %, 1 transisi salah.
+ *     genggam bila e > fbOn selama FB_HOLD sampel; rileks bila e < fbOff selama FB_HOLD
+ *   KALIBRASI OTOMATIS (23 Nov): setelah menyala/reset, 1 s filter menetap lalu 3 s subjek
+ *   RILEKS -> base = rata-rata e selama 3 s itu; fbOn = 2.5 x base, fbOff = 1.6 x base
+ *   (dengan batas bawah FB_ON_MIN / FB_OFF_MIN). Ambang tetap lama (ON 1.2 / OFF 0.7 ADC)
+ *   hanya cocok untuk subjek pertama (e rileks ~0.55); simulasi offline pada rekaman cek sinyal
+ *   23 Nov menunjukkan servo macet menutup saat rileks untuk e rileks ~0.9. Selama kalibrasi
+ *   fb = 0 (servo rileks). Perintah "C" dari PC mengulang kalibrasi.
  *
  * SERVO: Magic-Q QDS-15RO nomor 2 -> posisi awal 100 derajat, rentang aman 80..120.
  */
@@ -37,13 +41,17 @@
 #define PC_TIMEOUT_MS 1000      // PC diam lebih lama dari ini -> fallback
 
 // Detektor fallback (satuan ADC)
-#define FB_ON         1.2f
-#define FB_OFF        0.7f
+#define FB_K_ON       2.5f      // fbOn  = FB_K_ON  x envelope rileks
+#define FB_K_OFF      1.6f      // fbOff = FB_K_OFF x envelope rileks
+#define FB_ON_MIN     0.6f      // batas bawah ambang (bila envelope rileks sangat kecil)
+#define FB_OFF_MIN    0.35f
+#define FB_CAL        1500      // 1500 sampel = 3 s rileks untuk kalibrasi
 #define FB_HOLD       25        // 25 sampel = 50 ms
 #define FB_WARMUP     500       // 1 s pertama: filter menetap, fallback belum aktif
 #define FB_ENV_K      (1.0f / 50.0f)
 
 Servo servo;
+void startCalibration();
 
 float READINGS[WINDOW_SIZE] = {0};
 int   INDEX    = 0;
@@ -59,7 +67,10 @@ float bqz[2][2] = {{0, 0}, {0, 0}};
 float fbEnv     = 0;
 uint8_t fbState = 0;
 uint8_t fbCount = 0;
-unsigned int nSamples = 0;
+unsigned int nSamples = 0;     // 0..FB_WARMUP: menetap, ..FB_WARMUP+FB_CAL: kalibrasi
+float fbCalSum = 0;
+float fbOn     = FB_ON_MIN * 2;  // diisi ulang setelah kalibrasi
+float fbOff    = FB_OFF_MIN * 2;
 
 bool          pcMode     = false;
 unsigned long lastPcCmd  = 0;
@@ -75,6 +86,8 @@ void handleCommand(const char *s) {
     servo.write(angle);
     pcMode    = true;
     lastPcCmd = millis();
+  } else if (s[0] == 'C' || s[0] == 'c') {   // ulang kalibrasi (subjek harus rileks 3 s)
+    startCalibration();
   }
 }
 
@@ -90,10 +103,26 @@ float fallbackEnvelope(float x) {
   return fbEnv;
 }
 
+void startCalibration() {
+  nSamples = FB_WARMUP;          // filter sudah menetap; langsung ukur 3 s rileks
+  fbCalSum = 0;
+  fbState  = 0;
+  fbCount  = 0;
+}
+
+void calibrationStep(float env) {
+  fbCalSum += env;
+  if (nSamples == FB_WARMUP + FB_CAL - 1) {
+    float base = fbCalSum / FB_CAL;
+    fbOn  = max(FB_K_ON  * base, FB_ON_MIN);
+    fbOff = max(FB_K_OFF * base, FB_OFF_MIN);
+  }
+}
+
 void updateFallbackState(float env) {
   uint8_t want = fbState;
-  if (env > FB_ON)  want = 1;
-  if (env < FB_OFF) want = 0;
+  if (env > fbOn)  want = 1;
+  if (env < fbOff) want = 0;
   if (want != fbState) {
     if (++fbCount >= FB_HOLD) { fbState = want; fbCount = 0; }
   } else {
@@ -142,6 +171,7 @@ void loop() {
     // detektor fallback selalu berjalan, supaya siap saat PC terputus
     float env = fallbackEnvelope(mean);
     if (nSamples < FB_WARMUP) nSamples++;
+    else if (nSamples < FB_WARMUP + FB_CAL) { calibrationStep(env); nSamples++; }
     else updateFallbackState(env);
 
     // Kirim ke PC: nilai,avg3,clip,fb   (cetak bilangan bulat -> lebih cepat dari print(float))

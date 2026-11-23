@@ -261,3 +261,26 @@ Catatan kejujuran untuk laporan:
   100 % saat genggam). Rekaman 154444–154830 tidak bisa dipisahkan dengan ambang apa pun.
   Kesimpulan: syarat uji fallback bukan rasio ≥ 5× melainkan ambang yang cocok dengan subjek;
   uji fallback A/B ditunda.
+
+#### Kalibrasi otomatis ambang fallback (23 Nov ±16:00)
+- Firmware `emg_robot_hand.ino` diubah: ambang tetap ON 1,2 / OFF 0,7 ADC diganti kalibrasi saat
+  menyala/reset → 1 s filter menetap, lalu 3 s subjek RILEKS; base = rata-rata envelope selama 3 s itu,
+  fbOn = 2,5 × base, fbOff = 1,6 × base (batas bawah 0,6 / 0,35). Selama kalibrasi fb = 0 (servo rileks).
+  Perintah serial `C` mengulang kalibrasi. Alasan: ambang lama disetel dari subjek pertama dan macet
+  menutup untuk subjek/elektroda dengan envelope rileks lebih tinggi.
+- Simulasi offline (`tahap4_sim_fallback.py`, cermin firmware) pada semua rekaman cek sinyal 23 Nov,
+  % waktu servo menutup per segmen:
+
+  | Rekaman | Ambang lama: rileks | Ambang lama: genggam | Kalibrasi: rileks | Kalibrasi: genggam |
+  |---|---|---|---|---|
+  | 140502 (6,2×) | 0 / 97 / 26 % | 100 / 100 % | 0 / 10 / 12 % | 100 / 100 % |
+  | 153324 (2,4×) | 2 / 100 / 100 % | 100 / 100 % | 0 / 24 / 0 % | 100 / 100 % |
+  | 153603 (1,9×) | 61 / 62 / 73 % | 100 / 95 % | 0 / 0 / 0 % | 74 / 73 % |
+  | 154021 (4,3×) | 10 / 71 / 100 % | 100 / 100 % | 0 / 0 / 0 % | 100 / 100 % |
+  | 154444–154830 (1,6–1,8×) | ±100 % | 100 % | 0–12 % | 0 % |
+
+  Pada sinyal buruk kegagalannya menjadi "servo tetap terbuka" (aman), bukan "macet menutup".
+- Di-upload ke Arduino (COM4): 6018 byte; format serial tetap `nilai,avg3,clip,fb`, 2510 baris/±5 s,
+  fb = 0 saat diam. Uji fallback live belum dilakukan.
+- Konsekuensi prosedur: setiap kali Arduino menyala/reset (termasuk saat program PC membuka port),
+  subjek harus rileks ±4 s pertama. Pada `tahap4_control.py` ini jatuh di fase SIAP 5 s.
