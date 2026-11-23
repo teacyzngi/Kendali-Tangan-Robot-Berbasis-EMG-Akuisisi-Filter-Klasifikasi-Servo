@@ -284,3 +284,20 @@ Catatan kejujuran untuk laporan:
   fb = 0 saat diam. Uji fallback live belum dilakukan.
 - Konsekuensi prosedur: setiap kali Arduino menyala/reset (termasuk saat program PC membuka port),
   subjek harus rileks ±4 s pertama. Pada `tahap4_control.py` ini jatuh di fase SIAP 5 s.
+
+#### Uji fallback A dengan kalibrasi otomatis (23 Nov 16:00–16:06)
+- Ganti subjek lagi mulai 160111 (subjek ketiga). Cek 155716 dan 155902 (subjek kedua): input mengambang
+  (kabel lepas, saturasi 441 sampel) lalu drift 0,3–5 Hz ±170 ADC → tidak dipakai.
+- Subjek ketiga: 160111 rasio 3,1× tetapi rileks saat cue (env 0,9–1,3) jauh di atas saat kalibrasi (0,4)
+  → simulasi macet menutup. 160324 (diminta rileks penuh) rasio 2,9×, simulasi fallback bersih
+  (0 % menutup saat rileks, 100 % saat genggam) → uji fallback A dijalankan.
+- `kontrol_20261123_160411` (`--protocol 20 --grip-s 2 --relax-s 4 --uji-fallback`, PC tidak mengirim
+  perintah): fallback Arduino MENGAMBIL ALIH servo. Latensi onset → servo p95 113 ms (n = 15),
+  3 kontraksi tanpa respons, tetapi 90 perubahan keadaan → 48,4 gerakan salah/2 menit (target ≤ 3: BELUM).
+- Validasi simulasi: `tahap4_sim_fallback.firmware()` pada kolom raw sesi ini cocok 94,1 % dengan kolom fb
+  dari Arduino (82 vs 90 perubahan) → simulasi offline mewakili firmware.
+- Penyebab: saat fase SIAP subjek sangat rileks (env 0,4–0,5) → ambang ON 1,16 / OFF 0,74, sedangkan
+  saat cue rileks median env 0,83 (p90 2,23). Simulasi alternatif pada rekaman ini, tak ada yang bersih:
+  dua titik (OFF = r + 0,35(g−r), ON = r + 0,6(g−r)) → 78 perubahan; tahan lepas 1000 ms → 12 perubahan
+  tetapi servo menutup 90 % waktu rileks. Kesimpulan sementara: detektor ambang 1 kanal di Arduino adalah
+  mode cadangan berkualitas lebih rendah daripada model PC (sesi PC 140541: 0 gerakan salah).
