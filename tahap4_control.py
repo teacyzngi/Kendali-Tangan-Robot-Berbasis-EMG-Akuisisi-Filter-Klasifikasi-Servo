@@ -63,7 +63,8 @@ RELAX_ANGLE  = 100
 GRIP_ANGLE   = 120      # arah genggam servo nomor 2 (18 Nov: 120 = menutup); ubah dengan --grip-angle
 KEEPALIVE_S  = 0.25
 DEC_STEP     = 10       # keputusan tiap 10 sampel = 20 ms
-MIN_HOLD_S   = 3.0      # uji benda: berhasil bila servo menutup >= 3 s dan benda tidak jatuh
+MIN_HOLD_S   = 2.0      # uji benda: berhasil bila servo menutup >= 2 s dan benda tidak jatuh
+                        # (23 Nov 15:05 diubah dari 3 s atas keputusan kelompok; --min-hold)
 WARMUP_S     = 4.0      # Arduino reset saat port dibuka; sinyal beberapa detik pertama belum stabil
                         # (135039: servo menutup di t = 0-2 s; 135940: masih di t = 2.3 s)
                         # -> servo ditahan rileks 4 s (masih di dalam fase SIAP 5 s)
@@ -230,8 +231,7 @@ class Controller:
         ok = hold >= MIN_HOLD_S
         self.benda_rows.append([f"{now - self.t0:.2f}", benda, "berhasil" if ok else "gagal",
                                 f"{hold:.1f}",
-                                "otomatis: servo menutup >= 3 s" if ok
-                                else "otomatis: servo menutup < 3 s"])
+                                f"otomatis: servo menutup {'>=' if ok else '<'} {MIN_HOLD_S:g} s"])
         done = sum(1 for r in self.benda_rows if r[1] == benda)
         print(f"{benda}: uji ke-{done} {self.benda_rows[-1][2]} (servo menutup {hold:.1f} s)",
               flush=True)
@@ -552,7 +552,7 @@ def servo_test(port, grip):
 
 
 def main():
-    global PROTO_RELAX_S, PROTO_GRIP_S                # bisa diubah lewat --relax-s / --grip-s
+    global PROTO_RELAX_S, PROTO_GRIP_S, MIN_HOLD_S    # bisa diubah lewat opsi
     ap = argparse.ArgumentParser(description="Tahap 4: keputusan -> servo")
     ap.add_argument("--port", help="port serial (default: otomatis)")
     ap.add_argument("--model", default=MODEL_PATH)
@@ -581,9 +581,12 @@ def main():
                     help="uji benda otomatis: tiap servo menutup->membuka = 1 percobaan; berhasil "
                          "bila servo menutup >= 3 s, pengamat klik GAGAL bila benda jatuh")
     ap.add_argument("--uji-per", type=int, default=10, help="percobaan per benda")
+    ap.add_argument("--min-hold", type=float, default=MIN_HOLD_S,
+                    help="uji benda: berhasil bila servo menutup minimal sekian detik")
     ap.add_argument("--no-gui", action="store_true")
     args = ap.parse_args()
     PROTO_RELAX_S, PROTO_GRIP_S = args.relax_s, args.grip_s   # dipakai protocol_cue / _status
+    MIN_HOLD_S = args.min_hold
 
     if args.analyze:
         print(analyze(args.analyze))
