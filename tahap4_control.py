@@ -206,6 +206,8 @@ class Controller:
         self.auto_benda = bool(getattr(args, "uji_benda", False))
         self.benda_names = [b.strip() for b in args.benda.split(",") if b.strip()][:3]
         self.trials_per = int(getattr(args, "uji_per", 10))
+        self.until_ok = int(getattr(args, "sampai_berhasil", 0))   # 0 = jumlah uji tetap
+        self.max_per = int(getattr(args, "maks_uji", 30))
         self.benda_done = False
         self.ser = None
         self.last_send = 0.0
@@ -219,23 +221,41 @@ class Controller:
         self.t0 = None
         self.replay = bool(args.replay)     # replay: waktu keputusan = waktu sampel
 
+    def current_index(self):
+        """Indeks benda yang sedang diuji (== jumlah benda bila semua selesai).
+        Mode tetap: tiap benda trials_per percobaan.
+        Mode --sampai-berhasil N: pindah benda setelah N berhasil (atau maks_uji percobaan);
+        SEMUA percobaan tetap dicatat sehingga persentase = berhasil / percobaan."""
+        rows = self.benda_rows
+        if not self.until_ok:
+            return min(len(rows) // self.trials_per, len(self.benda_names))
+        idx = 0
+        for name in self.benda_names:
+            ok = sum(1 for r in rows if r[1] == name and r[2] == "berhasil")
+            tried = sum(1 for r in rows if r[1] == name)
+            if ok >= self.until_ok or tried >= self.max_per:
+                idx += 1
+            else:
+                break
+        return idx
+
     def add_trial(self, now):
         """Catat 1 percobaan saat servo membuka. Otomatis 'berhasil' bila servo menutup
         >= MIN_HOLD_S; pengamat menandai GAGAL bila benda jatuh/lolos (tombol)."""
-        k = len(self.benda_rows)
-        total = self.trials_per * len(self.benda_names)
-        if k >= total:
+        idx = self.current_index()
+        if idx >= len(self.benda_names):
             return
-        benda = self.benda_names[k // self.trials_per]
+        benda = self.benda_names[idx]
         hold = self.last_close_s
         ok = hold >= MIN_HOLD_S
         self.benda_rows.append([f"{now - self.t0:.2f}", benda, "berhasil" if ok else "gagal",
                                 f"{hold:.1f}",
                                 f"otomatis: servo menutup {'>=' if ok else '<'} {MIN_HOLD_S:g} s"])
         done = sum(1 for r in self.benda_rows if r[1] == benda)
-        print(f"{benda}: uji ke-{done} {self.benda_rows[-1][2]} (servo menutup {hold:.1f} s)",
-              flush=True)
-        if k + 1 >= total:
+        ok_n = sum(1 for r in self.benda_rows if r[1] == benda and r[2] == "berhasil")
+        print(f"{benda}: uji ke-{done} {self.benda_rows[-1][2]} (servo menutup {hold:.1f} s) "
+              f"[{ok_n} berhasil dari {done}]", flush=True)
+        if self.current_index() >= len(self.benda_names):
             self.benda_done = True
 
     # ---- serial ----
@@ -581,6 +601,11 @@ def main():
                     help="uji benda otomatis: tiap servo menutup->membuka = 1 percobaan; berhasil "
                          "bila servo menutup >= 3 s, pengamat klik GAGAL bila benda jatuh")
     ap.add_argument("--uji-per", type=int, default=10, help="percobaan per benda")
+    ap.add_argument("--sampai-berhasil", type=int, default=0, metavar="N",
+                    help="pindah benda setelah N percobaan berhasil (0 = jumlah uji tetap); "
+                         "semua percobaan tetap dicatat, persentase = berhasil/percobaan")
+    ap.add_argument("--maks-uji", type=int, default=30,
+                    help="batas percobaan per benda pada mode --sampai-berhasil")
     ap.add_argument("--min-hold", type=float, default=MIN_HOLD_S,
                     help="uji benda: berhasil bila servo menutup minimal sekian detik")
     ap.add_argument("--no-gui", action="store_true")
@@ -653,6 +678,7 @@ def main():
                     return
                 r = ctrl.benda_rows[-1]
                 r[2], r[4] = "gagal", "ditandai pengamat: benda jatuh/lolos"
+                ctrl.benda_done = ctrl.current_index() >= len(ctrl.benda_names)
                 print(f"{r[1]}: percobaan terakhir ditandai GAGAL oleh pengamat", flush=True)
 
             b_ng = Button(fig.add_axes([0.25, 0.03, 0.45, 0.12]),
@@ -698,12 +724,16 @@ def main():
                                    f"(kontraksi {k}/{args.protocol})")
                 big.set_color({"genggam": "tab:red", "rileks": "tab:blue"}.get(cue, "gray"))
             elif benda_mode:
-                k = len(ctrl.benda_rows)
-                cur = ctrl.benda_names[min(k // ctrl.trials_per, len(ctrl.benda_names) - 1)]
+                cur = ctrl.benda_names[min(ctrl.current_index(), len(ctrl.benda_names) - 1)]
+                tried = sum(1 for r in ctrl.benda_rows if r[1] == cur)
+                ok_n = sum(1 for r in ctrl.benda_rows if r[1] == cur and r[2] == "berhasil")
                 held = (time.perf_counter() - ctrl.close_t0
                         if ctrl.dec.state == 1 and ctrl.close_t0 else 0.0)
-                big.set_text(f"{cur.upper()}  -  percobaan {k % ctrl.trials_per + 1}/"
-                             f"{ctrl.trials_per}")
+                if ctrl.until_ok:
+                    big.set_text(f"{cur.upper()}  -  berhasil {ok_n}/{ctrl.until_ok} "
+                                 f"(percobaan ke-{tried + 1})")
+                else:
+                    big.set_text(f"{cur.upper()}  -  percobaan {tried + 1}/{ctrl.trials_per}")
                 big.set_color("tab:red" if ctrl.dec.state else "tab:blue")
                 servo_txt.set_text(f"servo {st}" + (f"  {held:3.1f} s (berhasil bila >= "
                                                    f"{MIN_HOLD_S:.0f} s)" if ctrl.dec.state else ""))
