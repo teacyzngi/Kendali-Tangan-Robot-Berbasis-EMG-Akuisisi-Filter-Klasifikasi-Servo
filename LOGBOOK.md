@@ -241,10 +241,23 @@ Catatan kejujuran untuk laporan:
   | 154021 (lengan ditopang, kabel diplester) | 4,3× | 1,06 | 4,50 | 8,2 | 0 |
   | 154136 | 2,6× | 1,32 | 3,44 | 21,9 | 0 |
   | 154444 | 1,8× | 1,35 | 2,40 | 26,5 | 0 |
-  | 154640 | 1,7× | 1,25 | 2,06 | 41,9 | 16 sampel |
-  | 154830 | 1,6× | 1,51 | 2,35 | 27,0 | 0 |
+  | 154640 (ganti subjek) | 1,7× | 1,25 | 2,06 | 41,9 | 16 sampel |
+  | 154830 (subjek pengganti) | 1,6× | 1,51 | 2,35 | 27,0 | 0 |
 
+  Mulai 154640 subjek DIGANTI dengan anggota kelompok lain; cek sebelumnya (153324–154444) memakai
+  subjek yang sama dengan sesi protokol dan uji benda.
   Analisis: noise rileks bukan dengung 50 Hz (pita 45–55 Hz justru lebih kecil dari sesi 140502 yang
-  lulus) melainkan goyangan pelan 0,5–20 Hz yang terus membesar (artefak gerak / kontak elektroda
-  memburuk), ditambah amplitudo genggam yang menurun (otot lelah setelah sesi protokol dan 30 uji benda).
-  Uji fallback A/B dijadwalkan ulang dengan elektroda baru dan otot segar.
+  lulus) melainkan goyangan pelan 0,5–20 Hz. Pada subjek pertama (sampai 154444) goyangan membesar dan
+  amplitudo genggam turun 4,50 → 2,40 → dugaan otot lelah setelah sesi protokol dan 30 uji benda serta
+  kontak elektroda memburuk. Pada subjek pengganti (154640, 154830) penjelasan "lelah" tidak berlaku:
+  rileks hampir sama besar dengan genggam dan ada 16 sampel saturasi → dugaan posisi/kontak elektroda
+  belum tepat pada lengan subjek baru (perlu dipasang ulang di perut otot fleksor).
+
+  Simulasi offline detektor fallback Arduino (filter dan ambang identik dengan firmware) pada rekaman
+  cek sinyal: dengan ambang tetap ON 1,2 / OFF 0,7 ADC genggam selalu terdeteksi (95–100 %), tetapi
+  pada 154021 (4,3×) servo tetap menutup 71–100 % saat rileks karena envelope rileks ±0,9 > OFF 0,7
+  (ambang disetel dari subjek pertama dengan envelope rileks ±0,55). Dengan ambang dikalibrasi dari
+  3 s rileks (ON 2,5×, OFF 1,6× envelope rileks) 154021 menjadi bersih (0 % menutup saat rileks,
+  100 % saat genggam). Rekaman 154444–154830 tidak bisa dipisahkan dengan ambang apa pun.
+  Kesimpulan: syarat uji fallback bukan rasio ≥ 5× melainkan ambang yang cocok dengan subjek;
+  uji fallback A/B ditunda.
