@@ -152,3 +152,26 @@ Belum: subjek2 sesi 2.
 
 Belum: sesi live dengan elektroda baru, uji benda 3 × 10 (spidol, breadboard, botol 4 cm),
 uji fallback (PC diputus).
+
+---
+
+## 2026-11-23 — Tahap 4: servo, diagnosis, protokol genggam 2 s
+
+**Dikerjakan oleh:** (isi nama/NIM)
+
+- Servo sempat tidak bergerak (lampu servo mati) → masalah daya servo, diperbaiki oleh subjek.
+- Sudut genggam sempat dicoba 80°, dikembalikan ke 120° (sesuai tes 18 Nov); opsi `--grip-angle`.
+- "Jendela tertutup sendiri": catatan diagnosis menunjukkan penutupan lewat tombol × / Windows
+  (`close_event`), bukan oleh program.
+- Servo bergerak sendiri tanpa program PC: elektroda lepas/mengambang (std ~100–300 ADC) →
+  fallback Arduino menganggapnya genggaman. Usulan: deteksi elektroda lepas (belum dibuat).
+- Cek sinyal sebelum uji: rileks setelah filter tahap 2 = 0,22–0,7 ADC (baik), tetapi genggam hanya
+  ~1,6 ADC → rasio 2,4× (sesi 18 Nov ~10×); dengung 50 Hz ~16 ADC (dibuang notch).
+- Protokol 20, genggam 2 s / rileks 4 s (`134549`): **gerakan salah 3 dalam 2,1 menit (2,8/2 menit,
+  lulus)**; latensi hanya 15/20 terukur, p95 523 ms — onset tidak terdeteksi (4) atau terdeteksi
+  < 120 ms setelah instruksi (3, tidak fisiologis) karena sinyal genggam lemah. Detektor onset
+  alternatif (ambang 15 % puncak, 50 ms) diuji di 4 sesi: tidak memperbaiki sesi ini → tidak dipakai.
+- Latensi dengan sinyal baik sudah terukur 18 Nov: p95 150–192 ms (n = 20).
+
+Berikutnya: elektroda di perut otot + genggam kuat, ulangi protokol untuk satu sesi yang memenuhi
+kedua target; uji benda; uji fallback.
