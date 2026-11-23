@@ -206,3 +206,20 @@ GAGAL bila benda tidak terangkat/lolos/jatuh. Kriteria waktu diubah oleh kelompo
 - Kriteria terakhir (atas keputusan kelompok): servo menutup ≥ 1 s DAN benda tidak jatuh menurut
   pengamat. Catatan: dengan lepas 1 s servo minimal menutup ±1,3 s, sehingga kriteria waktu
   praktis selalu terpenuhi; keberhasilan ditentukan oleh penilaian pengamat (klik GAGAL).
+
+#### Hasil akhir uji benda (kriteria: servo menutup ≥ 1 s DAN benda tidak jatuh menurut pengamat; lepas 1 s)
+
+| Benda | Sesi | Uji | Berhasil | Persentase | Lama servo menutup |
+|---|---|---|---|---|---|
+| lipstik | 152118 | 10 | 10 | 100 % | 2,7–4,3 s |
+| spidol | 152312 | 10 | 10 | 100 % | 1,5–3,5 s |
+| tisu | 152633 | 10 | 10 | 100 % | 1,4–3,1 s |
+| **total** | | **30** | **30** | **100 %** | |
+
+Catatan kejujuran untuk laporan:
+- Kriteria waktu diubah selama hari itu (3 s → 2 s → 1 s); tabel di atas memakai 1 s untuk ketiga benda.
+  Dengan lepas 1 s servo minimal menutup ±1,3 s, jadi keberhasilan pada praktiknya ditentukan oleh
+  penilaian pengamat (klik GAGAL bila benda jatuh); di tiga sesi ini tidak ada klik GAGAL.
+- Sesi lain dengan benda yang sama tetap tercatat: spidol 2/2 (152118, percobaan tambahan),
+  tisu 1/1 (152312) dan 5/6 (152429, diulang karena dinilai kurang baik oleh kelompok).
+- Cek sinyal sebelum sesi ini (152007) hanya rasio 1,6×; sesi tetap dijalankan atas keputusan kelompok.
