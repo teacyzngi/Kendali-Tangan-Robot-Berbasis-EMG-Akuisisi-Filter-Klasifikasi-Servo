@@ -197,6 +197,10 @@ class Controller:
         self.n = 0
         self.since = 0
         self.raw_rows, self.log_rows, self.benda_rows = [], [], []
+        self.n_close = 0               # jumlah servo menutup (untuk memasangkan hasil uji benda)
+        self.close_at_click = 0        # nilai n_close saat hasil terakhir dicatat
+        self.last_close_s = 0.0        # lama servo menutup pada genggaman terakhir (s)
+        self.close_t0 = None
         self.ser = None
         self.last_send = 0.0
         self.angle = RELAX_ANGLE
@@ -246,6 +250,12 @@ class Controller:
                     self.dec.state, self.dec.c_on = 0, 0
                 now = time.perf_counter()
                 sent = 0
+                if self.dec.state != prev:                      # catat episode menutup
+                    if self.dec.state == 1:
+                        self.n_close += 1
+                        self.close_t0 = now
+                    elif self.close_t0 is not None:
+                        self.last_close_s = now - self.close_t0
                 if self.dec.state != prev or now - self.last_send >= KEEPALIVE_S:
                     self.angle = self.args.grip_angle if self.dec.state else RELAX_ANGLE
                     self.send(self.angle, now)
@@ -494,7 +504,7 @@ def save_logs(ctrl, base):
     if ctrl.benda_rows:
         with open(base + "_benda.csv", "w", newline="") as fh:
             w = csv.writer(fh)
-            w.writerow(["t_pc", "benda", "hasil"])
+            w.writerow(["t_pc", "benda", "hasil", "servo_menutup_s"])
             w.writerows(ctrl.benda_rows)
 
 
@@ -596,8 +606,51 @@ def main():
         a2.set_ylabel("P(genggam) / keadaan")
         big = fig.text(0.5, 0.94, "", ha="center", fontsize=30, weight="bold")
         servo_txt = fig.text(0.5, 0.895, "", ha="center", fontsize=13)
-        info = fig.text(0.01, 0.005, "", fontsize=9, family="monospace")
-        fig.tight_layout(rect=(0, 0.03, 1, 0.88))
+        benda_mode = not args.protocol
+        info = fig.text(0.01, 0.185 if benda_mode else 0.005, "", fontsize=9, family="monospace")
+        fig.tight_layout(rect=(0, 0.21 if benda_mode else 0.03, 1, 0.88))
+
+        warn = {"text": "", "until": 0.0}
+
+        def record(hasil):
+            """Satu hasil = satu genggaman: klik ditolak bila servo belum menutup lagi
+            sejak hasil terakhir (mencegah klik ganda / klik tanpa genggaman)."""
+            if ctrl.n_close == ctrl.close_at_click:
+                msg = "KLIK DITOLAK: belum ada genggaman baru sejak hasil terakhir"
+                print(f"[ditolak] {hasil} untuk {sel['benda']}: {msg}", flush=True)
+                warn.update(text=msg, until=time.perf_counter() + 3)
+                return
+            ctrl.close_at_click = ctrl.n_close
+            hold = (time.perf_counter() - ctrl.close_t0 if ctrl.dec.state == 1 and ctrl.close_t0
+                    else ctrl.last_close_s)
+            ctrl.benda_rows.append((f"{time.perf_counter() - ctrl.t0:.2f}", sel["benda"], hasil,
+                                    f"{hold:.1f}"))
+            n = [r for r in ctrl.benda_rows if r[1] == sel["benda"]]
+            print(f"{sel['benda']}: uji ke-{len(n)} {hasil} (servo menutup {hold:.1f} s) "
+                  f"({sum(r[2] == 'berhasil' for r in n)}/{len(n)})", flush=True)
+
+        widgets = []                                   # simpan referensi agar tombol tetap hidup
+        if benda_mode:                                 # tombol mouse: tidak butuh fokus keyboard
+            from matplotlib.widgets import Button, RadioButtons
+            radio = RadioButtons(fig.add_axes([0.01, 0.02, 0.2, 0.15]), benda_names)
+
+            def pick(label):
+                sel["benda"] = label
+                print(f"benda aktif -> {label}", flush=True)
+            radio.on_clicked(pick)
+            b_ok = Button(fig.add_axes([0.25, 0.03, 0.22, 0.12]), "BERHASIL",
+                          color="#c8f0c5", hovercolor="#98dc94")
+            b_ng = Button(fig.add_axes([0.50, 0.03, 0.22, 0.12]), "GAGAL",
+                          color="#f5c6c6", hovercolor="#e49a9a")
+            b_q = Button(fig.add_axes([0.76, 0.03, 0.2, 0.12]), "SELESAI")
+            b_ok.on_clicked(lambda _: record("berhasil"))
+            b_ng.on_clicked(lambda _: record("gagal"))
+
+            def finish(_):
+                print("[tutup] tombol SELESAI", flush=True)
+                plt.close(fig)
+            b_q.on_clicked(finish)
+            widgets += [radio, b_ok, b_ng, b_q]
 
         def update(_):
             if ctrl.error:
@@ -634,12 +687,15 @@ def main():
                 servo_txt.set_text(f"servo: {st} ({ctrl.angle}°)   P(genggam) = "
                                    f"{pv[-1, 0] if len(pv) else 0:.2f}")
             nb = {b: [0, 0] for b in benda_names}
-            for _, b, h in ctrl.benda_rows:
+            for _, b, h, *_ in ctrl.benda_rows:
                 nb[b][0] += 1
                 nb[b][1] += h == "berhasil"
+            hint = ("  |  1 genggaman = 1 klik BERHASIL / GAGAL" if benda_mode else "")
+            if time.perf_counter() < warn["until"]:
+                hint = "  |  " + warn["text"]
             info.set_text(f"benda aktif: {sel['benda']}  |  " +
-                          "  ".join(f"{b}: {k}/{n}" for b, (n, k) in nb.items()) +
-                          "  |  1/2/3 pilih benda, y berhasil, t gagal, q selesai")
+                          "  ".join(f"{b}: {k}/{n}" for b, (n, k) in nb.items()) + hint)
+            info.set_color("red" if time.perf_counter() < warn["until"] else "black")
 
         def on_key(ev):
             print(f"[tombol] {ev.key!r} pada data {ctrl.n / 500:.1f} s", flush=True)
@@ -648,11 +704,7 @@ def main():
                 sel["benda"] = benda_names[int(k) - 1]
                 print(f"benda aktif -> {sel['benda']}", flush=True)
             elif k in ("y", "t"):
-                ctrl.benda_rows.append((f"{time.perf_counter() - ctrl.t0:.2f}", sel["benda"],
-                                        "berhasil" if k == "y" else "gagal"))
-                n = [r for r in ctrl.benda_rows if r[1] == sel["benda"]]
-                print(f"{sel['benda']}: uji ke-{len(n)} {ctrl.benda_rows[-1][2]} "
-                      f"({sum(r[2] == 'berhasil' for r in n)}/{len(n)})", flush=True)
+                record("berhasil" if k == "y" else "gagal")
             elif k == "q":
                 print("[tutup] tombol q", flush=True)
                 plt.close(fig)

@@ -1,0 +1,4 @@
+Log: data\tahap4\kontrol_20261123_144341  (33.9 s, 1686 keputusan, 5 perubahan keadaan servo)
+
+Cek target minimum tahap 4:
+  [manual] fallback Arduino saat PC diputus: lihat kolom fb di _raw.csv / video
