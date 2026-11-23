@@ -26,9 +26,10 @@ def firmware(raw, W=500, CAL=1500):   # cermin langsung dari emg_robot_hand.ino 
             else: c=0
         out[i]=st
     return out,on,off
-files=sorted(glob.glob("data/tahap4/cek_sinyal_*.csv"))
-for p in files:
-    d=pd.read_csv(p); raw=d["raw"].values; lab=d["label"].fillna("").values
-    fb,on,off=firmware(raw)
-    parts=[f"{l[:3]} {100*fb[s+500:e_].mean():3.0f}%" for s,e_,l in T2.segments(lab) if l]
-    print(p[-19:-4], f"ON {on:.2f} OFF {off:.2f} |", " | ".join(parts), "| ganti", int(np.abs(np.diff(fb)).sum()))
+if __name__ == "__main__":
+    files=sorted(glob.glob("data/tahap4/cek_sinyal_*.csv"))
+    for p in files:
+        d=pd.read_csv(p); raw=d["raw"].values; lab=d["label"].fillna("").values
+        fb,on,off=firmware(raw)
+        parts=[f"{l[:3]} {100*fb[s+500:e_].mean():3.0f}%" for s,e_,l in T2.segments(lab) if l]
+        print(p[-19:-4], f"ON {on:.2f} OFF {off:.2f} |", " | ".join(parts), "| ganti", int(np.abs(np.diff(fb)).sum()))
