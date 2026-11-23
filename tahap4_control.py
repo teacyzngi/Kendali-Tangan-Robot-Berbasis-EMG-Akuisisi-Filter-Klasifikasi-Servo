@@ -63,6 +63,8 @@ RELAX_ANGLE  = 100
 GRIP_ANGLE   = 120      # arah genggam servo nomor 2 (18 Nov: 120 = menutup); ubah dengan --grip-angle
 KEEPALIVE_S  = 0.25
 DEC_STEP     = 10       # keputusan tiap 10 sampel = 20 ms
+WARMUP_S     = 2.0      # Arduino reset saat port dibuka; sinyal ~1-2 s pertama belum stabil
+                        # (sesi 135039: servo sempat menutup di t = 0-2 s) -> servo ditahan rileks
 VOTE_ON      = 1
 VOTE_OFF_MS  = 1000     # uji live 205941: 300 ms -> 41 gerakan salah/2 mnt; 1000 ms -> 1.9
 HOLD_GRIP_MS  = 300    # servo minimal menutup sekian ms
@@ -239,6 +241,8 @@ class Controller:
                 self.since = 0
                 prev = self.dec.state
                 p, f = self.dec.step(np.fromiter(self.ybuf, float, self.win))
+                if self.n < WARMUP_S * 500:            # penguat shield masih menetap setelah reset
+                    self.dec.state, self.dec.c_on = 0, 0
                 now = time.perf_counter()
                 sent = 0
                 if self.dec.state != prev or now - self.last_send >= KEEPALIVE_S:
