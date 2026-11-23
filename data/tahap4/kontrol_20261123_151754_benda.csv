@@ -1,0 +1,5 @@
+t_pc,benda,hasil,servo_menutup_s,keterangan
+8.35,lipstik,berhasil,3.3,otomatis: servo menutup >= 1 s
+12.45,lipstik,berhasil,2.8,otomatis: servo menutup >= 1 s
+15.88,lipstik,berhasil,1.9,otomatis: servo menutup >= 1 s
+20.92,lipstik,gagal,2.8,ditandai pengamat: benda jatuh/lolos
