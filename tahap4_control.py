@@ -63,8 +63,9 @@ RELAX_ANGLE  = 100
 GRIP_ANGLE   = 120      # arah genggam servo nomor 2 (18 Nov: 120 = menutup); ubah dengan --grip-angle
 KEEPALIVE_S  = 0.25
 DEC_STEP     = 10       # keputusan tiap 10 sampel = 20 ms
-WARMUP_S     = 2.0      # Arduino reset saat port dibuka; sinyal ~1-2 s pertama belum stabil
-                        # (sesi 135039: servo sempat menutup di t = 0-2 s) -> servo ditahan rileks
+WARMUP_S     = 4.0      # Arduino reset saat port dibuka; sinyal beberapa detik pertama belum stabil
+                        # (135039: servo menutup di t = 0-2 s; 135940: masih di t = 2.3 s)
+                        # -> servo ditahan rileks 4 s (masih di dalam fase SIAP 5 s)
 VOTE_ON      = 1
 VOTE_OFF_MS  = 1000     # uji live 205941: 300 ms -> 41 gerakan salah/2 mnt; 1000 ms -> 1.9
 HOLD_GRIP_MS  = 300    # servo minimal menutup sekian ms
