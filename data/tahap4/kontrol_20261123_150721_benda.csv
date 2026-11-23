@@ -1,0 +1,14 @@
+t_pc,benda,hasil,servo_menutup_s,keterangan
+8.87,lipstik,gagal,1.9,otomatis: servo menutup < 2 s
+15.58,lipstik,berhasil,3.8,otomatis: servo menutup >= 2 s
+21.27,lipstik,berhasil,3.7,otomatis: servo menutup >= 2 s
+28.05,lipstik,berhasil,3.8,otomatis: servo menutup >= 2 s
+33.28,lipstik,berhasil,3.7,otomatis: servo menutup >= 2 s
+38.48,lipstik,berhasil,3.5,otomatis: servo menutup >= 2 s
+43.73,lipstik,berhasil,3.6,otomatis: servo menutup >= 2 s
+47.56,lipstik,gagal,1.8,otomatis: servo menutup < 2 s
+50.20,lipstik,gagal,1.5,otomatis: servo menutup < 2 s
+52.44,lipstik,gagal,1.4,otomatis: servo menutup < 2 s
+56.59,spidol,berhasil,3.3,otomatis: servo menutup >= 2 s
+59.23,spidol,gagal,1.2,ditandai pengamat: benda jatuh/lolos
+62.63,spidol,gagal,2.0,otomatis: servo menutup < 2 s
