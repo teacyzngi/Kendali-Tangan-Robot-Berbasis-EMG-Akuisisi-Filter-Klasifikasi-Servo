@@ -63,6 +63,7 @@ RELAX_ANGLE  = 100
 GRIP_ANGLE   = 120      # arah genggam servo nomor 2 (18 Nov: 120 = menutup); ubah dengan --grip-angle
 KEEPALIVE_S  = 0.25
 DEC_STEP     = 10       # keputusan tiap 10 sampel = 20 ms
+MIN_HOLD_S   = 3.0      # uji benda: berhasil bila servo menutup >= 3 s dan benda tidak jatuh
 WARMUP_S     = 4.0      # Arduino reset saat port dibuka; sinyal beberapa detik pertama belum stabil
                         # (135039: servo menutup di t = 0-2 s; 135940: masih di t = 2.3 s)
                         # -> servo ditahan rileks 4 s (masih di dalam fase SIAP 5 s)
@@ -197,10 +198,14 @@ class Controller:
         self.n = 0
         self.since = 0
         self.raw_rows, self.log_rows, self.benda_rows = [], [], []
-        self.n_close = 0               # jumlah servo menutup (untuk memasangkan hasil uji benda)
-        self.close_at_click = 0        # nilai n_close saat hasil terakhir dicatat
+        self.n_close = 0               # jumlah servo menutup
         self.last_close_s = 0.0        # lama servo menutup pada genggaman terakhir (s)
         self.close_t0 = None
+        # uji benda otomatis: tiap episode servo menutup -> 1 percobaan
+        self.auto_benda = bool(getattr(args, "uji_benda", False))
+        self.benda_names = [b.strip() for b in args.benda.split(",") if b.strip()][:3]
+        self.trials_per = int(getattr(args, "uji_per", 10))
+        self.benda_done = False
         self.ser = None
         self.last_send = 0.0
         self.angle = RELAX_ANGLE
@@ -212,6 +217,26 @@ class Controller:
         self.view_p = deque(maxlen=5 * 500 // DEC_STEP)
         self.t0 = None
         self.replay = bool(args.replay)     # replay: waktu keputusan = waktu sampel
+
+    def add_trial(self, now):
+        """Catat 1 percobaan saat servo membuka. Otomatis 'berhasil' bila servo menutup
+        >= MIN_HOLD_S; pengamat menandai GAGAL bila benda jatuh/lolos (tombol)."""
+        k = len(self.benda_rows)
+        total = self.trials_per * len(self.benda_names)
+        if k >= total:
+            return
+        benda = self.benda_names[k // self.trials_per]
+        hold = self.last_close_s
+        ok = hold >= MIN_HOLD_S
+        self.benda_rows.append([f"{now - self.t0:.2f}", benda, "berhasil" if ok else "gagal",
+                                f"{hold:.1f}",
+                                "otomatis: servo menutup >= 3 s" if ok
+                                else "otomatis: servo menutup < 3 s"])
+        done = sum(1 for r in self.benda_rows if r[1] == benda)
+        print(f"{benda}: uji ke-{done} {self.benda_rows[-1][2]} (servo menutup {hold:.1f} s)",
+              flush=True)
+        if k + 1 >= total:
+            self.benda_done = True
 
     # ---- serial ----
     def send(self, angle, now):
@@ -256,6 +281,8 @@ class Controller:
                         self.close_t0 = now
                     elif self.close_t0 is not None:
                         self.last_close_s = now - self.close_t0
+                        if self.auto_benda:
+                            self.add_trial(now)
                 if self.dec.state != prev or now - self.last_send >= KEEPALIVE_S:
                     self.angle = self.args.grip_angle if self.dec.state else RELAX_ANGLE
                     self.send(self.angle, now)
@@ -504,7 +531,7 @@ def save_logs(ctrl, base):
     if ctrl.benda_rows:
         with open(base + "_benda.csv", "w", newline="") as fh:
             w = csv.writer(fh)
-            w.writerow(["t_pc", "benda", "hasil", "servo_menutup_s"])
+            w.writerow(["t_pc", "benda", "hasil", "servo_menutup_s", "keterangan"])
             w.writerows(ctrl.benda_rows)
 
 
@@ -550,6 +577,10 @@ def main():
     ap.add_argument("--hold-relax-ms", type=float, default=HOLD_RELAX_MS,
                     help="setelah membuka, servo dikunci sekian ms sebelum boleh menutup lagi")
     ap.add_argument("--benda", default="benda1,benda2,benda3", help="nama 3 benda uji")
+    ap.add_argument("--uji-benda", action="store_true",
+                    help="uji benda otomatis: tiap servo menutup->membuka = 1 percobaan; berhasil "
+                         "bila servo menutup >= 3 s, pengamat klik GAGAL bila benda jatuh")
+    ap.add_argument("--uji-per", type=int, default=10, help="percobaan per benda")
     ap.add_argument("--no-gui", action="store_true")
     args = ap.parse_args()
     PROTO_RELAX_S, PROTO_GRIP_S = args.relax_s, args.grip_s   # dipakai protocol_cue / _status
@@ -579,8 +610,6 @@ def main():
     base = os.path.join(OUT_DIR, f"{tag}_{datetime.now().strftime('%Y%m%d_%H%M%S')}")
     th.start()
 
-    benda_names = [b.strip() for b in args.benda.split(",")][:3]
-    sel = {"benda": benda_names[0]}
 
     if args.no_gui or args.fast:
         while th.is_alive():
@@ -606,60 +635,44 @@ def main():
         a2.set_ylabel("P(genggam) / keadaan")
         big = fig.text(0.5, 0.94, "", ha="center", fontsize=30, weight="bold")
         servo_txt = fig.text(0.5, 0.895, "", ha="center", fontsize=13)
-        benda_mode = not args.protocol
+        benda_mode = ctrl.auto_benda
         info = fig.text(0.01, 0.185 if benda_mode else 0.005, "", fontsize=9, family="monospace")
         fig.tight_layout(rect=(0, 0.21 if benda_mode else 0.03, 1, 0.88))
 
-        warn = {"text": "", "until": 0.0}
-
-        def record(hasil):
-            """Satu hasil = satu genggaman: klik ditolak bila servo belum menutup lagi
-            sejak hasil terakhir (mencegah klik ganda / klik tanpa genggaman)."""
-            if ctrl.n_close == ctrl.close_at_click:
-                msg = "KLIK DITOLAK: belum ada genggaman baru sejak hasil terakhir"
-                print(f"[ditolak] {hasil} untuk {sel['benda']}: {msg}", flush=True)
-                warn.update(text=msg, until=time.perf_counter() + 3)
-                return
-            ctrl.close_at_click = ctrl.n_close
-            hold = (time.perf_counter() - ctrl.close_t0 if ctrl.dec.state == 1 and ctrl.close_t0
-                    else ctrl.last_close_s)
-            ctrl.benda_rows.append((f"{time.perf_counter() - ctrl.t0:.2f}", sel["benda"], hasil,
-                                    f"{hold:.1f}"))
-            n = [r for r in ctrl.benda_rows if r[1] == sel["benda"]]
-            print(f"{sel['benda']}: uji ke-{len(n)} {hasil} (servo menutup {hold:.1f} s) "
-                  f"({sum(r[2] == 'berhasil' for r in n)}/{len(n)})", flush=True)
-
         widgets = []                                   # simpan referensi agar tombol tetap hidup
         if benda_mode:                                 # tombol mouse: tidak butuh fokus keyboard
-            from matplotlib.widgets import Button, RadioButtons
-            radio = RadioButtons(fig.add_axes([0.01, 0.02, 0.2, 0.15]), benda_names)
+            from matplotlib.widgets import Button
 
-            def pick(label):
-                sel["benda"] = label
-                print(f"benda aktif -> {label}", flush=True)
-            radio.on_clicked(pick)
-            b_ok = Button(fig.add_axes([0.25, 0.03, 0.22, 0.12]), "BERHASIL",
-                          color="#c8f0c5", hovercolor="#98dc94")
-            b_ng = Button(fig.add_axes([0.50, 0.03, 0.22, 0.12]), "GAGAL",
+            def mark_fail(_):
+                """Pengamat: benda jatuh/lolos pada percobaan terakhir."""
+                if not ctrl.benda_rows:
+                    print("[GAGAL] belum ada percobaan", flush=True)
+                    return
+                r = ctrl.benda_rows[-1]
+                r[2], r[4] = "gagal", "ditandai pengamat: benda jatuh/lolos"
+                print(f"{r[1]}: percobaan terakhir ditandai GAGAL oleh pengamat", flush=True)
+
+            b_ng = Button(fig.add_axes([0.25, 0.03, 0.45, 0.12]),
+                          "GAGAL (benda jatuh pada percobaan terakhir)",
                           color="#f5c6c6", hovercolor="#e49a9a")
             b_q = Button(fig.add_axes([0.76, 0.03, 0.2, 0.12]), "SELESAI")
-            b_ok.on_clicked(lambda _: record("berhasil"))
-            b_ng.on_clicked(lambda _: record("gagal"))
+            b_ng.on_clicked(mark_fail)
 
             def finish(_):
                 print("[tutup] tombol SELESAI", flush=True)
                 plt.close(fig)
             b_q.on_clicked(finish)
-            widgets += [radio, b_ok, b_ng, b_q]
+            widgets += [b_ng, b_q]
 
         def update(_):
             if ctrl.error:
                 big.set_text("ERROR")
                 info.set_text(ctrl.error)
                 return
-            if ctrl.done or not th.is_alive():
-                print(f"[tutup] otomatis: selesai={ctrl.done}, thread_hidup={th.is_alive()}, "
-                      f"error={ctrl.error}, data={ctrl.n / 500:.1f} s", flush=True)
+            if ctrl.done or not th.is_alive() or ctrl.benda_done:
+                print(f"[tutup] otomatis: selesai={ctrl.done}, uji_benda_selesai={ctrl.benda_done}, "
+                      f"thread_hidup={th.is_alive()}, error={ctrl.error}, "
+                      f"data={ctrl.n / 500:.1f} s", flush=True)
                 plt.close(fig)
                 return
             with ctrl.lock:
@@ -681,31 +694,34 @@ def main():
                 servo_txt.set_text(f"sisa {left:3.1f} s  ->  berikutnya: {nxt}     "
                                    f"(kontraksi {k}/{args.protocol})")
                 big.set_color({"genggam": "tab:red", "rileks": "tab:blue"}.get(cue, "gray"))
+            elif benda_mode:
+                k = len(ctrl.benda_rows)
+                cur = ctrl.benda_names[min(k // ctrl.trials_per, len(ctrl.benda_names) - 1)]
+                held = (time.perf_counter() - ctrl.close_t0
+                        if ctrl.dec.state == 1 and ctrl.close_t0 else 0.0)
+                big.set_text(f"{cur.upper()}  -  percobaan {k % ctrl.trials_per + 1}/"
+                             f"{ctrl.trials_per}")
+                big.set_color("tab:red" if ctrl.dec.state else "tab:blue")
+                servo_txt.set_text(f"servo {st}" + (f"  {held:3.1f} s (berhasil bila >= "
+                                                   f"{MIN_HOLD_S:.0f} s)" if ctrl.dec.state else ""))
             else:
                 big.set_text(f"servo {st}")
                 big.set_color("tab:red" if ctrl.dec.state else "tab:blue")
                 servo_txt.set_text(f"servo: {st} ({ctrl.angle}°)   P(genggam) = "
                                    f"{pv[-1, 0] if len(pv) else 0:.2f}")
-            nb = {b: [0, 0] for b in benda_names}
-            for _, b, h, *_ in ctrl.benda_rows:
-                nb[b][0] += 1
-                nb[b][1] += h == "berhasil"
-            hint = ("  |  1 genggaman = 1 klik BERHASIL / GAGAL" if benda_mode else "")
-            if time.perf_counter() < warn["until"]:
-                hint = "  |  " + warn["text"]
-            info.set_text(f"benda aktif: {sel['benda']}  |  " +
-                          "  ".join(f"{b}: {k}/{n}" for b, (n, k) in nb.items()) + hint)
-            info.set_color("red" if time.perf_counter() < warn["until"] else "black")
+            if benda_mode:
+                nb = {b: [0, 0] for b in ctrl.benda_names}
+                for _, b, h, *_ in ctrl.benda_rows:
+                    nb[b][0] += 1
+                    nb[b][1] += h == "berhasil"
+                last = ctrl.benda_rows[-1] if ctrl.benda_rows else None
+                info.set_text("  ".join(f"{b}: {s}/{n}" for b, (n, s) in nb.items()) +
+                              (f"   | terakhir: {last[1]} {last[2]} ({last[3]} s)" if last else ""))
 
         def on_key(ev):
             print(f"[tombol] {ev.key!r} pada data {ctrl.n / 500:.1f} s", flush=True)
             k = (ev.key or "").lower()
-            if k in ("1", "2", "3") and int(k) <= len(benda_names):
-                sel["benda"] = benda_names[int(k) - 1]
-                print(f"benda aktif -> {sel['benda']}", flush=True)
-            elif k in ("y", "t"):
-                record("berhasil" if k == "y" else "gagal")
-            elif k == "q":
+            if k == "q":
                 print("[tutup] tombol q", flush=True)
                 plt.close(fig)
 
