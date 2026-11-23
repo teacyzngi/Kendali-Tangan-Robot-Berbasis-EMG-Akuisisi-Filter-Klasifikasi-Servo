@@ -30,6 +30,7 @@ Cara pakai:
   python tahap4_control.py --servo-test             # gerakkan servo pelan 100->120->100 (cek arah)
   python tahap4_control.py                          # kontrol bebas + uji benda (tombol 1/2/3, y/t)
   python tahap4_control.py --protocol 20            # 20 kontraksi terpandu (rileks 3 s, genggam 3 s)
+  python tahap4_control.py --protocol 20 --grip-s 2 --relax-s 4   # genggam lebih singkat
                                                     #   -> latensi median/p95 + gerakan salah per 2 menit
   python tahap4_control.py --replay data/tahap3/subjek1_sesi2_*.csv   # uji tanpa Arduino
   python tahap4_control.py --analyze data/tahap4/kontrol_<waktu>       # analisis ulang log
@@ -509,11 +510,16 @@ def servo_test(port, grip):
 
 
 def main():
+    global PROTO_RELAX_S, PROTO_GRIP_S                # bisa diubah lewat --relax-s / --grip-s
     ap = argparse.ArgumentParser(description="Tahap 4: keputusan -> servo")
     ap.add_argument("--port", help="port serial (default: otomatis)")
     ap.add_argument("--model", default=MODEL_PATH)
     ap.add_argument("--protocol", type=int, default=0, metavar="N",
-                    help="N kontraksi terpandu (rileks 3 s, genggam 3 s)")
+                    help="N kontraksi terpandu (default rileks 3 s, genggam 3 s)")
+    ap.add_argument("--grip-s", type=float, default=PROTO_GRIP_S,
+                    help="lama fase GENGGAM tiap kontraksi pada protokol (s)")
+    ap.add_argument("--relax-s", type=float, default=PROTO_RELAX_S,
+                    help="lama fase RILEKS tiap kontraksi pada protokol (s)")
     ap.add_argument("--replay", help="CSV rekaman tahap 1/3 (tanpa Arduino)")
     ap.add_argument("--fast", action="store_true", help="replay secepat mungkin")
     ap.add_argument("--analyze", help="analisis ulang log (awalan file, tanpa _log.csv)")
@@ -531,6 +537,7 @@ def main():
     ap.add_argument("--benda", default="benda1,benda2,benda3", help="nama 3 benda uji")
     ap.add_argument("--no-gui", action="store_true")
     args = ap.parse_args()
+    PROTO_RELAX_S, PROTO_GRIP_S = args.relax_s, args.grip_s   # dipakai protocol_cue / _status
 
     if args.analyze:
         print(analyze(args.analyze))
