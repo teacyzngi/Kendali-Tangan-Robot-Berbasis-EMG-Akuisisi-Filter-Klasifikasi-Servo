@@ -220,6 +220,8 @@ class Controller:
         self.view_p = deque(maxlen=5 * 500 // DEC_STEP)
         self.t0 = None
         self.replay = bool(args.replay)     # replay: waktu keputusan = waktu sampel
+        self.silent = bool(getattr(args, "uji_fallback", False))
+        self.last_fb = -1
 
     def current_index(self):
         """Indeks benda yang sedang diuji (== jumlah benda bila semua selesai).
@@ -260,6 +262,9 @@ class Controller:
 
     # ---- serial ----
     def send(self, angle, now):
+        if self.silent:                         # uji fallback: PC tidak mengirim perintah servo
+            self.last_send = now
+            return
         if self.ser is not None and self.error is None:
             try:
                 self.ser.write(f"S{int(angle)}\n".encode("ascii"))
@@ -281,6 +286,7 @@ class Controller:
                 return
             self.cue = cue
             fb = fbs[i] if fbs is not None else -1
+            self.last_fb = fb
             ta = self.n / 500.0 if self.replay else t_arr   # replay: waktu tiba = waktu sampel
             self.raw_rows.append((self.n, ta, v, yy, cue, fb))
             self.ybuf.append(yy)
@@ -416,16 +422,25 @@ def onset_index(y, s_cue, e_cue, fs=500):
     return None
 
 
-def analyze(base):
+def analyze(base, use_fb=False):
+    """use_fb=True: nilai keadaan servo dari detektor FALLBACK Arduino (kolom fb, per sampel),
+    dipakai pada uji fallback (PC tidak mengirim perintah)."""
     raw, log, benda = load_logs(base)
     y = np.array([float(r["y"]) for r in raw])
     cues = [r["cue"] for r in raw]
     t_arr = np.array([float(r["t_arr"]) for r in raw])
-    n_dec = np.array([int(r["n"]) for r in log])
-    t_dec = np.array([float(r["t_pc"]) for r in log])
-    state = np.array([int(r["state"]) for r in log])
+    if use_fb:
+        n_dec = np.array([int(r["n"]) for r in raw])
+        t_dec = t_arr                                   # keputusan di Arduino, tanpa jeda PC
+        state = np.array([max(int(r["fb"]), 0) for r in raw])
+        log = [{"P": "nan"} for _ in raw]
+    else:
+        n_dec = np.array([int(r["n"]) for r in log])
+        t_dec = np.array([float(r["t_pc"]) for r in log])
+        state = np.array([int(r["state"]) for r in log])
     trans = [(i, state[i]) for i in range(1, len(state)) if state[i] != state[i - 1]]
-    out = [f"Log: {os.path.relpath(base, HERE)}  ({len(raw) / 500:.1f} s, {len(log)} keputusan, "
+    out = [f"Log: {os.path.relpath(base, HERE)}  ({len(raw) / 500:.1f} s, "
+           f"{'SUMBER: fallback Arduino (kolom fb), PC tidak mengirim perintah' if use_fb else f'{len(log)} keputusan'}, "
            f"{len(trans)} perubahan keadaan servo)"]
 
     segs = [sg for sg in cue_segments(cues) if sg[2] in ("rileks", "genggam")]
@@ -586,6 +601,9 @@ def main():
     ap.add_argument("--fast", action="store_true", help="replay secepat mungkin")
     ap.add_argument("--analyze", help="analisis ulang log (awalan file, tanpa _log.csv)")
     ap.add_argument("--servo-test", action="store_true")
+    ap.add_argument("--uji-fallback", action="store_true",
+                    help="PC TIDAK mengirim perintah servo (Arduino masuk fallback); keadaan "
+                         "fallback (kolom fb) direkam dan dianalisis seperti uji protokol")
     ap.add_argument("--grip-angle", type=int, default=GRIP_ANGLE, choices=range(80, 121),
                     metavar="80..120", help="sudut servo saat genggam (rileks = 100)")
     ap.add_argument("--vote-on", type=int, default=VOTE_ON,
@@ -614,7 +632,7 @@ def main():
     MIN_HOLD_S = args.min_hold
 
     if args.analyze:
-        print(analyze(args.analyze))
+        print(analyze(args.analyze, use_fb=args.uji_fallback))
         return
     port = args.port
     if not args.replay and not port:
@@ -721,7 +739,10 @@ def main():
                 nxt = {"siap": "rileks", "rileks": "genggam", "genggam": "rileks"}[cue]
                 big.set_text(f"SEKARANG: {cue.upper()}")
                 servo_txt.set_text(f"sisa {left:3.1f} s  ->  berikutnya: {nxt}     "
-                                   f"(kontraksi {k}/{args.protocol})")
+                                   f"(kontraksi {k}/{args.protocol})" +
+                                   (f"   |  PC DIAM - servo oleh fallback Arduino: "
+                                    f"{'MENUTUP' if ctrl.last_fb == 1 else 'terbuka'}"
+                                    if ctrl.silent else ""))
                 big.set_color({"genggam": "tab:red", "rileks": "tab:blue"}.get(cue, "gray"))
             elif benda_mode:
                 cur = ctrl.benda_names[min(ctrl.current_index(), len(ctrl.benda_names) - 1)]
@@ -771,7 +792,7 @@ def main():
     if not ctrl.raw_rows:
         sys.exit("Tidak ada data.")
     save_logs(ctrl, base)
-    print(analyze(base))
+    print(analyze(base, use_fb=args.uji_fallback))
     print(f"\nTersimpan: {base}_log.csv (kontrol log), _raw.csv, "
           f"{'_benda.csv, ' if ctrl.benda_rows else ''}_ringkasan.txt, _latensi.png")
 
