@@ -1,0 +1,13 @@
+t_pc,benda,hasil,servo_menutup_s,keterangan
+18.82,lipstik,berhasil,2.9,otomatis: servo menutup >= 1 s
+23.11,lipstik,berhasil,2.8,otomatis: servo menutup >= 1 s
+29.04,lipstik,berhasil,2.7,otomatis: servo menutup >= 1 s
+34.52,lipstik,berhasil,2.8,otomatis: servo menutup >= 1 s
+39.33,lipstik,berhasil,3.0,otomatis: servo menutup >= 1 s
+43.67,lipstik,berhasil,2.8,otomatis: servo menutup >= 1 s
+48.20,lipstik,berhasil,2.9,otomatis: servo menutup >= 1 s
+53.62,lipstik,berhasil,4.0,otomatis: servo menutup >= 1 s
+59.25,lipstik,berhasil,4.3,otomatis: servo menutup >= 1 s
+64.92,lipstik,berhasil,3.2,otomatis: servo menutup >= 1 s
+68.98,spidol,berhasil,1.5,otomatis: servo menutup >= 1 s
+76.07,spidol,berhasil,5.3,otomatis: servo menutup >= 1 s
