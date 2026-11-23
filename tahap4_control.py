@@ -253,7 +253,7 @@ class Controller:
                                 f"otomatis: servo menutup {'>=' if ok else '<'} {MIN_HOLD_S:g} s"])
         done = sum(1 for r in self.benda_rows if r[1] == benda)
         ok_n = sum(1 for r in self.benda_rows if r[1] == benda and r[2] == "berhasil")
-        print(f"{benda}: uji ke-{done} {self.benda_rows[-1][2]} (servo menutup {hold:.1f} s) "
+        print(f"{benda}: uji ke-{done} {self.benda_rows[-1][2]} (servo menutup {hold:.2f} s) "
               f"[{ok_n} berhasil dari {done}]", flush=True)
         if self.current_index() >= len(self.benda_names):
             self.benda_done = True
