@@ -20,3 +20,10 @@ CH341SER.ZIP
 .idea/
 Thumbs.db
 desktop.ini
+
+# LaTeX laporan: hasil build
+laporan/*.aux
+laporan/*.log
+laporan/*.out
+laporan/*.pdf
+laporan/*.synctex.gz
