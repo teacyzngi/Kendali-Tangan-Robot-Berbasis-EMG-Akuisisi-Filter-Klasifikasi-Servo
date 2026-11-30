@@ -241,22 +241,23 @@ Catatan kejujuran untuk laporan:
   | 154021 (lengan ditopang, kabel diplester) | 4,3× | 1,06 | 4,50 | 8,2 | 0 |
   | 154136 | 2,6× | 1,32 | 3,44 | 21,9 | 0 |
   | 154444 | 1,8× | 1,35 | 2,40 | 26,5 | 0 |
-  | 154640 (ganti subjek) | 1,7× | 1,25 | 2,06 | 41,9 | 16 sampel |
-  | 154830 (subjek pengganti) | 1,6× | 1,51 | 2,35 | 27,0 | 0 |
+  | 154640 | 1,7× | 1,25 | 2,06 | 41,9 | 16 sampel |
+  | 154830 | 1,6× | 1,51 | 2,35 | 27,0 | 0 |
 
-  Mulai 154640 subjek DIGANTI dengan anggota kelompok lain; cek sebelumnya (153324–154444) memakai
-  subjek yang sama dengan sesi protokol dan uji benda.
+  **Koreksi 30 Nov (dikonfirmasi kelompok):** seluruh cek sinyal dan uji tahap 4 tanggal 23 Nov yang
+  dilaporkan memakai **subjek2**. Catatan sebelumnya ("subjek diganti mulai 154640", "subjek ketiga")
+  keliru. Sempat dicoba anggota lain, tetapi cek sinyalnya tidak pernah ≥ 5× sehingga tidak dipakai dan
+  pengujian dilanjutkan dengan subjek2.
   Analisis: noise rileks bukan dengung 50 Hz (pita 45–55 Hz justru lebih kecil dari sesi 140502 yang
-  lulus) melainkan goyangan pelan 0,5–20 Hz. Pada subjek pertama (sampai 154444) goyangan membesar dan
-  amplitudo genggam turun 4,50 → 2,40 → dugaan otot lelah setelah sesi protokol dan 30 uji benda serta
-  kontak elektroda memburuk. Pada subjek pengganti (154640, 154830) penjelasan "lelah" tidak berlaku:
-  rileks hampir sama besar dengan genggam dan ada 16 sampel saturasi → dugaan posisi/kontak elektroda
-  belum tepat pada lengan subjek baru (perlu dipasang ulang di perut otot fleksor).
+  lulus) melainkan goyangan pelan 0,5–20 Hz yang membesar, sementara amplitudo genggam turun
+  4,50 → 2,40 → dugaan otot subjek2 lelah setelah sesi protokol dan 30 uji benda serta kontak elektroda
+  memburuk (154640: 16 sampel saturasi, rileks hampir sama besar dengan genggam).
 
   Simulasi offline detektor fallback Arduino (filter dan ambang identik dengan firmware) pada rekaman
   cek sinyal: dengan ambang tetap ON 1,2 / OFF 0,7 ADC genggam selalu terdeteksi (95–100 %), tetapi
   pada 154021 (4,3×) servo tetap menutup 71–100 % saat rileks karena envelope rileks ±0,9 > OFF 0,7
-  (ambang disetel dari subjek pertama dengan envelope rileks ±0,55). Dengan ambang dikalibrasi dari
+  (ambang cocok untuk pemasangan dengan envelope rileks ±0,55; nilai ini berubah antarpemasangan
+  pada subjek yang sama). Dengan ambang dikalibrasi dari
   3 s rileks (ON 2,5×, OFF 1,6× envelope rileks) 154021 menjadi bersih (0 % menutup saat rileks,
   100 % saat genggam). Rekaman 154444–154830 tidak bisa dipisahkan dengan ambang apa pun.
   Kesimpulan: syarat uji fallback bukan rasio ≥ 5× melainkan ambang yang cocok dengan subjek;
@@ -266,8 +267,8 @@ Catatan kejujuran untuk laporan:
 - Firmware `emg_robot_hand.ino` diubah: ambang tetap ON 1,2 / OFF 0,7 ADC diganti kalibrasi saat
   menyala/reset → 1 s filter menetap, lalu 3 s subjek RILEKS; base = rata-rata envelope selama 3 s itu,
   fbOn = 2,5 × base, fbOff = 1,6 × base (batas bawah 0,6 / 0,35). Selama kalibrasi fb = 0 (servo rileks).
-  Perintah serial `C` mengulang kalibrasi. Alasan: ambang lama disetel dari subjek pertama dan macet
-  menutup untuk subjek/elektroda dengan envelope rileks lebih tinggi.
+  Perintah serial `C` mengulang kalibrasi. Alasan: ambang lama cocok untuk pemasangan dengan envelope
+  rileks ±0,55 dan macet menutup bila envelope rileks lebih tinggi (pemasangan lain, subjek yang sama).
 - Simulasi offline (`tahap4_sim_fallback.py`, cermin firmware) pada semua rekaman cek sinyal 23 Nov,
   % waktu servo menutup per segmen:
 
@@ -286,9 +287,9 @@ Catatan kejujuran untuk laporan:
   subjek harus rileks ±4 s pertama. Pada `tahap4_control.py` ini jatuh di fase SIAP 5 s.
 
 #### Uji fallback A dengan kalibrasi otomatis (23 Nov 16:00–16:06)
-- Ganti subjek lagi mulai 160111 (subjek ketiga). Cek 155716 dan 155902 (subjek kedua): input mengambang
-  (kabel lepas, saturasi 441 sampel) lalu drift 0,3–5 Hz ±170 ADC → tidak dipakai.
-- Subjek ketiga: 160111 rasio 3,1× tetapi rileks saat cue (env 0,9–1,3) jauh di atas saat kalibrasi (0,4)
+- Cek 155716 dan 155902: input mengambang (kabel lepas, saturasi 441 sampel) lalu drift 0,3–5 Hz
+  ±170 ADC → tidak dipakai. Elektroda dipasang ulang pada subjek2 (lihat koreksi 30 Nov di atas).
+- 160111 rasio 3,1× tetapi rileks saat cue (env 0,9–1,3) jauh di atas saat kalibrasi (0,4)
   → simulasi macet menutup. 160324 (diminta rileks penuh) rasio 2,9×, simulasi fallback bersih
   (0 % menutup saat rileks, 100 % saat genggam) → uji fallback A dijalankan.
 - `kontrol_20261123_160411` (`--protocol 20 --grip-s 2 --relax-s 4 --uji-fallback`, PC tidak mengirim

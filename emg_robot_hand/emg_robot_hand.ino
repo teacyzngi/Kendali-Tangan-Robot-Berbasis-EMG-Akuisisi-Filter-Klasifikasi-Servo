@@ -17,7 +17,7 @@
  *   KALIBRASI OTOMATIS (23 Nov): setelah menyala/reset, 1 s filter menetap lalu 3 s subjek
  *   RILEKS -> base = rata-rata e selama 3 s itu; fbOn = 2.5 x base, fbOff = 1.6 x base
  *   (dengan batas bawah FB_ON_MIN / FB_OFF_MIN). Ambang tetap lama (ON 1.2 / OFF 0.7 ADC)
- *   hanya cocok untuk subjek pertama (e rileks ~0.55); simulasi offline pada rekaman cek sinyal
+ *   hanya cocok untuk pemasangan dengan e rileks ~0.55; simulasi offline pada rekaman cek sinyal
  *   23 Nov menunjukkan servo macet menutup saat rileks untuk e rileks ~0.9. Selama kalibrasi
  *   fb = 0 (servo rileks). Perintah "C" dari PC mengulang kalibrasi.
  *

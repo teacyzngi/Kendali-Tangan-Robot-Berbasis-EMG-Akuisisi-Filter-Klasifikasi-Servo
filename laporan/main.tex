@@ -82,8 +82,8 @@ asing yang belum memiliki padanan baku yang lazim (mis.\ \ist{band-pass}, \ist{n
 \begin{itemize}
   \item Satu kanal EMG permukaan pada otot fleksor jari dengan dua kelas (rileks dan genggam); otot ekstensor
         tidak direkam sehingga pembukaan tangan hanya dapat disimpulkan dari hilangnya aktivitas fleksor.
-  \item Subjek terbatas pada anggota kelompok yang sehat (dua subjek untuk data latih, ditambah dua subjek
-        pengganti pada uji tanggal 23 November); belum ada subjek dari luar kelompok maupun pengguna amputasi.
+  \item Subjek terbatas pada dua anggota kelompok yang sehat (subjek1 dan subjek2); seluruh uji tahap~4
+        dilakukan pada subjek2. Belum ada subjek dari luar kelompok maupun pengguna amputasi.
   \item Pengujian dilakukan dalam kondisi laboratorium: lengan bertumpu di meja, aba-aba terpandu, dan sesi
         berdurasi $\pm$2 menit; pemakaian berjam-jam, lengan yang bergerak bebas, dan keringat tidak diuji.
   \item Perangkat keras sesuai jatah laboratorium: penguatan \ist{shield} tetap, ADC 10 bit, dan satu servo
@@ -253,8 +253,9 @@ e[n]=e[n-1]+\tfrac{1}{50}\big(|v[n]|-e[n-1]\big).
 Keadaan berubah menjadi genggam bila $e > 2{,}5\,\bar e_{\text{rileks}}$ dan menjadi rileks bila
 $e < 1{,}6\,\bar e_{\text{rileks}}$, masing-masing setelah syarat terpenuhi 25 sampel (50~ms) berturut-turut.
 Nilai $\bar e_{\text{rileks}}$ diukur otomatis selama 3~s setelah Arduino menyala (setelah 1~s penetapan filter).
-Ambang tetap ON~1,2 / OFF~0,7~ADC yang digunakan sebelumnya hanya sesuai untuk subjek pertama, sehingga
-digantikan oleh kalibrasi ini.
+Ambang tetap ON~1,2 / OFF~0,7~ADC yang digunakan sebelumnya hanya sesuai untuk pemasangan elektroda dengan
+\ist{envelope} rileks $\pm$0,55~ADC, padahal nilai ini berubah antarpemasangan pada subjek yang sama, sehingga
+ambang tetap digantikan oleh kalibrasi ini.
 
 %==========================================================================
 \section{Hasil dan analisis}
@@ -407,8 +408,9 @@ atas 13 segmen, sedangkan $\pm$1.000 jendela per sesi saling tumpang-tindih 75\,
 yang benar-benar independen jauh lebih kecil daripada jumlah jendela; (4) hanya kondisi tunak yang dievaluasi,
 padahal transisi menentukan latensi dan gerakan salah di tahap~4. Uji silang antarsubjek (model dilatih pada
 sesi~1 satu subjek, diuji pada subjek lain) menghasilkan 95,8--100\,\%, tetapi dengan $n = 2$ hasil ini belum
-dapat digeneralisasi. Hal ini diperkuat oleh uji tanggal 23 November: pada subjek lain rasio sinyal hanya
-1,6--4,3\x, sehingga kinerja sangat bergantung pada kualitas pemasangan elektroda.
+dapat digeneralisasi. Hal ini diperkuat oleh uji tanggal 23 November: pada subjek yang sama (subjek2), rasio sinyal
+sore hari hanya 1,6--4,3\x{} dibandingkan 6,2\x{} pada siang hari, sehingga kinerja sangat bergantung pada
+kualitas pemasangan elektroda dan kondisi otot.
 
 \subsection{Tahap 4}\label{sec:h4}
 
@@ -435,8 +437,8 @@ Uji & Sesi / kondisi & Hasil \\
 Lipstik & 152118 & 10/10; servo menutup 2,7--4,3 s \\
 Spidol & 152312 & 10/10; 1,5--3,5 s \\
 Tisu & 152633 & 10/10; 1,4--3,1 s \\
-\ist{Fallback}, analisis kolom \texttt{fb} & 140541; ambang tetap; subjek uji utama (6,2\x) & p95 195 ms; 1,9 gerakan salah/2 menit \\
-\ist{Fallback} A: PC tidak mengirim & 160411; kalibrasi otomatis; subjek pengganti & mengambil alih servo; p95 113 ms; 17/20 direspons; 48,4 gerakan salah/2 menit \\
+\ist{Fallback}, analisis kolom \texttt{fb} & 140541; ambang tetap; sinyal baik (6,2\x) & p95 195 ms; 1,9 gerakan salah/2 menit \\
+\ist{Fallback} A: PC tidak mengirim & 160411; kalibrasi otomatis; sinyal sore (2,9\x) & mengambil alih servo; p95 113 ms; 17/20 direspons; 48,4 gerakan salah/2 menit \\
 \ist{Fallback} B: USB dicabut & Arduino dicatu 7,6~V melalui VIN & servo mengikuti genggam dan rileks (video) \\
 \bottomrule
 \end{tabularx}
@@ -454,7 +456,7 @@ disimulasikan, tetapi tidak ada konfigurasi yang bebas dari gerakan salah.
 1~s anti-getar); pelepasan berbasis \ist{envelope} dan pelatihan ulang dengan data waktu nyata telah diuji,
 tetapi meningkatkan gerakan salah menjadi 6--28 per 2 menit sehingga tidak digunakan. (2) Kualitas sinyal
 menurun setelah sesi yang panjang: tujuh pemeriksaan sinyal pada sore hari hanya mencapai 1,6--4,3\x{}
-akibat kelelahan otot dan kontak elektroda yang memburuk. (3) Pada satu subjek terjadi masukan mengambang
+akibat kelelahan otot dan kontak elektroda yang memburuk. (3) Pada satu sesi terjadi masukan mengambang
 (441 sampel jenuh) karena kabel elektroda terlepas.
 
 %==========================================================================
@@ -468,7 +470,7 @@ akibat kelelahan otot dan kontak elektroda yang memburuk. (3) Pada satu subjek t
 \toprule
 Perbaikan & Kondisi saat ini & Target terukur \\
 \midrule
-1. Kalibrasi cepat untuk subjek baru (PC dan \ist{fallback}) & \ist{fallback} 48,4 gerakan salah/2 menit pada subjek pengganti; model PC hanya dilatih pada 2 subjek
+1. Kalibrasi cepat untuk subjek baru (PC dan \ist{fallback}) & \ist{fallback} 48,4 gerakan salah/2 menit pada sesi bersinyal rendah; model PC hanya dilatih pada 2 subjek
   & rekaman kalibrasi $\leq$ 30 s per subjek $\rightarrow$ akurasi $\geq$ 90\,\% dan \ist{fallback} $\leq$ 3 gerakan salah/2 menit pada 3 subjek berbeda \\
 2. Pelepasan lebih cepat tanpa getar & tangan robot membuka $\pm$1,8 s setelah aba-aba rileks
   & latensi membuka p95 $<$ 800 ms dengan gerakan salah tetap $\leq$ 3 per 2 menit (fitur tren \ist{envelope} atau mode \ist{toggle}) \\
@@ -529,8 +531,8 @@ Sudut servo melampaui batas aman & S45/S70 berada di luar 80--120\dg{} $\rightar
         \texttt{LOGBOOK.md} memuat catatan harian dan seluruh rekaman, termasuk yang gagal.
   \item \textbf{Video demo ($\leq$ 3 menit):} \ganti{tautan video}; berisi kontrol waktu nyata dengan protokol
         terpandu, uji tiga benda, dan \ist{fallback} dengan USB dicabut.
-  \item \textbf{Formulir persetujuan subjek:} seluruh anggota yang direkam, termasuk dua subjek pengganti pada uji
-        23 November (\ganti{daftar kode subjek}); formulir bertanda tangan dilampirkan sebagai pindaian.
+  \item \textbf{Formulir persetujuan subjek:} subjek1 dan subjek2 (kode subjek yang dipakai pada data);
+        formulir bertanda tangan dilampirkan sebagai pindaian.
   \item \textbf{Alat bantu:} Claude Code (asisten AI) digunakan untuk penulisan kode dan analisis data; persamaan
         fitur dan keputusan dijelaskan pada Bab~3 dan diverifikasi ulang secara manual.
 \end{itemize}
