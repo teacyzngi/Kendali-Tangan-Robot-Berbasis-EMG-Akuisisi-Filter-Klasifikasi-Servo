@@ -27,3 +27,8 @@ laporan/*.log
 laporan/*.out
 laporan/*.pdf
 laporan/*.synctex.gz
+laporan_ieee/*.aux
+laporan_ieee/*.log
+laporan_ieee/*.out
+laporan_ieee/*.pdf
+*_overleaf.zip

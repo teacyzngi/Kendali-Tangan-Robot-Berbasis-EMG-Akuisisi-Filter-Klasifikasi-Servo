@@ -1,0 +1,740 @@
+% Laporan rencana proyek UTS SIBC 2026 -- format IEEE (IEEEtran, dua kolom)
+% Kompilasi: pdfLaTeX. Gambar data di gambar/ (python laporan_ieee/buat_gambar_ieee.py).
+\documentclass[conference,a4paper]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[indonesian]{babel}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cite}
+
+\renewcommand{\abstractname}{Ringkasan}
+\renewcommand{\IEEEkeywordsname}{Kata Kunci}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\addto\captionsindonesian{\renewcommand{\refname}{Referensi}}
+\newcommand{\x}{$\times$}
+\newcommand{\dg}{\textdegree{}}
+\newcommand{\ist}[1]{\emph{#1}}        % istilah asing tanpa padanan baku
+\newcommand{\rlx}{\emph{relax}}
+\newcommand{\grp}{\emph{grip}}
+\newcommand{\ganti}[1]{\textcolor{red}{[#1]}}
+
+\begin{document}
+
+\title{Tangan Robot Terintegrasi EMG: Akuisisi Satu Kanal, Klasifikasi \emph{Relax--Grip}, dan Kendali Servo Waktu Nyata}
+
+\author{
+\IEEEauthorblockN{Bintang Adhitya Kuncoro Putra}
+\IEEEauthorblockA{23/518604/TK/57118\\ \footnotesize bintangadhityakuncoroputra@mail.ugm.ac.id}
+\and
+\IEEEauthorblockN{Shofwah Syazwina}
+\IEEEauthorblockA{24/536186/TK/59516\\ \footnotesize shofwahsyazwina@mail.ugm.ac.id}
+\and
+\IEEEauthorblockN{Isti Salsabila}
+\IEEEauthorblockA{23/513697/TK/56437\\ \footnotesize isitsalsabila2005@mail.ugm.ac.id}
+\and
+\IEEEauthorblockA{\textit{Departemen Teknik Elektro dan Teknologi Informasi, Fakultas Teknik, Universitas Gadjah Mada}\\
+Sleman, Yogyakarta, Indonesia --- Sistem Instrumentasi Biomedis Cerdas (SIBC)}
+}
+
+\maketitle
+
+\begin{abstract}
+Makalah ini melaporkan rantai kendali tangan robot satu servo dari sinyal elektromiografi (EMG) permukaan satu kanal
+lengan bawah: akuisisi 500~sampel/s pada Arduino Uno, penyaringan kausal dan ekstraksi fitur MAV, RMS, WL, dan ZC
+di Python, klasifikasi \rlx/\grp{} dengan regresi logistik, serta keputusan dengan histeresis dan \ist{voting}
+asimetris. Keempat target minimum jalur PC tercapai: rasio RMS \grp/\rlx{} 5,2\x{} tanpa saturasi, redaman 50~Hz
+35,2~dB dengan tunda grup maksimum 18,6~ms, akurasi 97,9\,\% setelah elektroda dipasang ulang, latensi p95 242~ms
+tanpa gerakan salah, dan keberhasilan genggam 30/30. Jalur cadangan (\ist{fallback}) berbasis ambang di Arduino
+terbukti mengambil alih servo ketika PC terputus, tetapi kinerjanya belum memenuhi target: pada sesi dengan
+kualitas sinyal menurun terjadi 48,4 gerakan salah per 2~menit (target $\leq$ 3). Sistem dibatasi pada dua kelas,
+dua subjek, dan servo dua posisi; ketiga keterbatasan tersebut menjadi dasar tiga perbaikan terukur untuk
+proyek akhir.
+\end{abstract}
+
+\begin{IEEEkeywords}
+elektromiografi permukaan, filter kausal, fitur domain waktu, regresi logistik, histeresis, \ist{fallback}
+\end{IEEEkeywords}
+
+%==========================================================================
+\section{Latar Belakang dan Tujuan}
+
+Tangan prostetik sederhana harus menutup ketika pemakai berniat menggenggam dan membuka ketika otot rileks, dengan
+masukan berupa sinyal listrik otot. Sinyal EMG permukaan berukuran hanya beberapa LSB ADC setelah penguatan,
+bercampur dengan dengung jala-jala 50~Hz dan artefak gerak, serta berubah setiap kali elektroda dipasang ulang
+karena pergeseran posisi dan perubahan kontak kulit~\cite{tkach2010}. Akibatnya, keberhasilan pada satu sesi
+belum cukup sebagai bukti; setiap tahap perlu diukur terhadap target yang jelas~\cite{instruksi}.
+
+Ambang tunggal pada amplitudo merupakan cara paling sederhana untuk memisahkan \rlx{} dan \grp. Cara ini
+peka terhadap perubahan level dasar \rlx{} antarpemasangan dan antarsubjek, dan keluarannya biner sehingga tidak
+menyediakan zona ragu untuk mencegah getaran. Regresi logistik atas empat fitur domain waktu menghasilkan
+probabilitas kontinu $P(\text{\grp})$ yang dapat dipadukan dengan histeresis dan \ist{voting}. Laporan ini
+menguji apakah keunggulan tersebut tampak pada data nyata, baik secara luring maupun saat kendali waktu nyata.
+
+\textbf{Kontribusi.} (1) Rantai kausal lengkap dari elektroda hingga servo dengan tunda grup filter $<$ 20~ms dan
+keputusan waktu nyata hanya dengan NumPy. (2) Desain \ist{voting} asimetris yang diturunkan dari pengukuran
+peluruhan EMG saat genggam ditahan. (3) Evaluasi setelah pemasangan ulang elektroda dan antarsubjek, termasuk
+pembandingan dengan ambang tunggal pada sesi yang sama. (4) \ist{Fallback} di \ist{firmware} dengan kalibrasi
+otomatis, yang divalidasi melalui simulasi luring yang cocok 94,1\,\% dengan keluaran Arduino.
+
+\textbf{Batasan.} Sistem hanya membedakan dua kondisi (\rlx{} dan \grp) dari satu kanal otot fleksor; otot
+ekstensor tidak direkam. Data berasal dari dua anggota kelompok yang sehat (subjek1 dan subjek2), seluruh uji
+waktu nyata dilakukan pada subjek2 dalam kondisi laboratorium (lengan bertumpu, aba-aba terpandu), dan servo
+hanya memiliki dua posisi tanpa sensor gaya.
+
+\textbf{Pertanyaan.} (1) Berapa rasio sinyal \grp{} terhadap \rlx{} tanpa saturasi dengan penguatan bawaan
+\ist{shield}? (2) Rantai filter kausal apa yang meredam 50~Hz $\geq$ 20~dB dengan tunda grup $<$ 20~ms?
+(3) Apakah empat fitur dan regresi logistik tetap akurat setelah elektroda dipasang ulang, dan apakah lebih unggul
+daripada ambang tunggal MAV? (4) Berapa latensi otot ke jari, seberapa sering terjadi gerakan salah, dan apakah
+\ist{fallback} Arduino berfungsi tanpa PC? Bagian~II menjelaskan rancangan, Bagian~III metode, Bagian~IV hasil
+dan kegagalan, serta Bagian~V rencana pengembangan.
+
+%==========================================================================
+\section{Rancangan Sistem}
+
+Keputusan utama dihitung di PC, sedangkan pengaman sederhana tetap berjalan di Arduino (Gbr.~\ref{fig:blok}).
+Sinyal mengalir satu arah dari otot ke servo melalui PC, dengan jalur cadangan langsung di Arduino.
+
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[font=\small,execute at begin node={\hyphenpenalty=10000},
+  box/.style={draw,rounded corners=3pt,align=center,minimum height=0.95cm,inner sep=3pt},
+  langkah/.style={draw,rounded corners=3pt,align=center,text width=4.4cm,minimum height=0.6cm,inner sep=2pt},
+  arr/.style={-{Stealth[length=2mm]},semithick}]
+  \node[box,text width=2.4cm] (el) {\textbf{Elektroda}\\3 buah, fleksor jari};
+  \node[box,text width=3.0cm,right=0.4cm of el] (sh) {\textbf{\ist{Shield} EKG/EMG}\\penguatan bawaan, A0};
+  \node[box,text width=4.6cm,right=0.5cm of sh] (smp) {\textbf{Pencuplikan 500 Hz}\\\ist{oversampling} 8\x};
+  \node[box,dashed,text width=4.6cm,below=0.55cm of smp] (fb)
+       {\textbf{\ist{Fallback} ambang}\\HP 20 Hz + \ist{notch} 50 Hz\\\ist{envelope}, kalibrasi 3 s\\aktif bila PC diam $>$ 1 s};
+  \node[langkah,right=1.6cm of smp,yshift=0.15cm] (s1) {Filter \ist{band-pass} + \ist{notch}};
+  \node[langkah,below=0.3cm of s1] (s2) {Fitur MAV, RMS, WL, ZC};
+  \node[langkah,below=0.3cm of s2] (s3) {Regresi logistik $\rightarrow P$};
+  \node[langkah,below=0.3cm of s3] (s4) {Histeresis + \ist{voting}};
+  \node[box,text width=4.6cm,below=1.0cm of fb] (sv) {\textbf{Servo jari (D9)}\\100\dg{} \rlx, 120\dg{} \grp};
+  \begin{scope}[on background layer]
+    \node[draw,rounded corners=4pt,fit=(smp)(fb),inner sep=5pt,
+          label={[font=\small\bfseries]above:Arduino Uno}] {};
+    \node[draw=blue!60!black,thick,fill=blue!5,rounded corners=4pt,fit=(s1)(s4),inner sep=5pt,
+          label={[font=\small\bfseries]above:PC (Python, NumPy)}] {};
+  \end{scope}
+  \draw[arr] (el) -- (sh);
+  \draw[arr] (sh) -- (smp);
+  \draw[arr] (smp.east) -- (smp.east -| s1.west) node[midway,above,font=\scriptsize]{serial};
+  \draw[arr] (smp) -- (fb);
+  \draw[arr] (s1) -- (s2); \draw[arr] (s2) -- (s3); \draw[arr] (s3) -- (s4);
+  \draw[arr] (s4.south) |- node[pos=0.25,right,font=\scriptsize,align=left]{S100 / S120\\tiap 250 ms} (sv.east);
+  \draw[arr,dashed] (fb) -- node[left,font=\scriptsize]{PC diam $>$ 1 s} (sv);
+\end{tikzpicture}
+\caption{Diagram blok sistem. Keputusan dibuat di PC dan dikirim sebagai perintah sudut; Arduino mengambil alih servo
+bila tidak menerima perintah selama lebih dari 1~s (garis putus-putus = jalur cadangan). Servo dicatu catu daya
+7,6~V dengan \ist{ground} bersama.}
+\label{fig:blok}
+\end{figure*}
+
+\subsection{Penempatan Elektroda}\label{sec:elektroda}
+Prosedur berikut diulang setiap sesi agar penempatan konsisten: (1) subjek duduk dengan lengan bawah bertumpu di
+meja, telapak menghadap atas; (2) perut otot fleksor jari diraba saat subjek mengepal, lalu kulit dibersihkan
+dengan alkohol dan dibiarkan kering; (3) elektroda gel baru dipasang: merah di perut otot fleksor, hijau di ujung
+otot yang sama ke arah pergelangan, kuning (referensi) di tonjolan tulang siku; (4) kabel dipilin dan
+direkatkan ke lengan, pengisi daya laptop dicabut; (5) perekaman dimulai 1--3~menit setelah pemasangan; (6)
+sebelum uji waktu nyata dilakukan cek sinyal 22~s (dua siklus \rlx--\grp) dengan syarat rasio RMS setelah filter
+tahap~2 $\geq$ 5\x. Posisi kulit tidak ditandai, sehingga konsistensi antarsesi bergantung pada titik anatomis
+yang sama dan operator yang sama.
+
+\subsection{Pencuplikan dan Protokol Serial}
+Tabel~\ref{tab:serial} merangkum pencuplikan dan protokol. Laju 500~sampel/s dipilih karena tiga alasan.
+Pertama, analisis memakai pita 20--150~Hz, sehingga frekuensi Nyquist 250~Hz masih di atas tepi atas pita dengan
+margin 100~Hz. Kedua, setiap sampel adalah rata-rata 8 konversi ADC ($\pm$112~\textmu s per konversi, $\pm$0,9~ms
+dari periode 2~ms); \ist{oversampling} 16\x{} sudah menurunkan laju menjadi 409~sampel/s, sehingga laju 1~kHz
+dengan 8\x{} tidak dapat dicapai. Ketiga, satu baris serial $\pm$16~bait sehingga 500~baris/s memakai $\pm$8~kB/s
+atau 69\,\% kapasitas 115200~baud.
+
+\begin{table}[!t]
+\centering\footnotesize
+\caption{Spesifikasi Pencuplikan dan Protokol Serial}
+\label{tab:serial}
+\begin{tabularx}{\columnwidth}{@{}P{1.75cm}L@{}}
+\toprule
+Parameter & Nilai \\
+\midrule
+Laju cuplik & 500 sampel/s (pewaktu \texttt{micros()}, periode 2~ms); terukur 499,5 sampel/s \\
+\ist{Oversampling} & rata-rata 8 bacaan ADC per sampel (resolusi 0,125 LSB) \\
+Arduino $\rightarrow$ PC & \texttt{nilai,avg3,clip,fb} per sampel; \texttt{clip} = jumlah bacaan jenuh 0/1023, \texttt{fb} = keadaan \ist{fallback} \\
+PC $\rightarrow$ Arduino & \texttt{S<sudut>} (dibatasi 80--120\dg{} oleh \ist{firmware}); \texttt{C} = kalibrasi ulang \ist{fallback} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Alat dan Bahan}
+Perangkat yang dipakai tercantum pada Tabel~\ref{tab:alat}.
+
+\begin{table}[!t]
+\centering\footnotesize
+\caption{Alat dan Bahan}
+\label{tab:alat}
+\begin{tabularx}{\columnwidth}{@{}P{2.3cm}L@{}}
+\toprule
+Komponen & Keterangan \\
+\midrule
+Arduino Uno asli (COM4) & papan tiruan CH340 gagal dibuka di laptop (\ist{error} 31), diganti \\
+\ist{Shield} DuinoPeak ECG EMG & keluaran ke A0; jumper REF\_E, 5V, D9, ANI\_SEL = 1; penguatan bawaan \\
+3 elektroda gel & sekali pakai, diganti setiap sesi \\
+Tangan robot, servo Magic-Q QDS-15RO no.~2 & posisi awal 100\dg, rentang aman 80--120\dg~\cite{modul}; \rlx{} 100\dg, \grp{} 120\dg \\
+Catu daya 7,6~V & mencatu servo; mencatu Arduino lewat VIN saat uji tanpa USB; \ist{ground} bersama \\
+Laptop + Python 3 & pyserial, NumPy, SciPy, scikit-learn, matplotlib~\cite{numpy,scipy,sklearn} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Penyesuaian terhadap Lembar Tugas}
+Lembar tugas menyebut sudut S45 dan S70~\cite{instruksi}. Kedua sudut berada 30--55\dg{} dari posisi awal servo
+nomor~2 sehingga melampaui batas aman $\pm$20\dg{} pada modul~\cite{modul}. Servo karena itu digerakkan antara
+100\dg{} (\rlx) dan 120\dg{} (\grp) dengan perintah S100 dan S120.
+
+%==========================================================================
+\section{Metode Tiap Tahap}
+
+Keempat tahap bekerja berurutan: sinyal yang terbaca (tahap~1) disaring (tahap~2), diringkas menjadi fitur dan
+diklasifikasikan (tahap~3), lalu diubah menjadi gerak servo (tahap~4). Seluruh pengolahan memakai Python dengan
+NumPy, SciPy, dan scikit-learn~\cite{numpy,scipy,sklearn}.
+
+\subsection{Tahap 1: Pembacaan Waktu Nyata}
+\texttt{tahap1\_realtime\_plot.py} menampilkan 3~s terakhir setelah \ist{offset} (median 2~s terakhir)
+dikurangkan, dengan skala mV pada pin A0, serta menghitung laju sampel dan jumlah bacaan jenuh. Protokol terpandu
+berlabel (\texttt{--protocol N}) merekam segmen \rlx{} dan \grp{} secara bergantian. RMS dihitung pada kondisi
+tunak, yaitu 1~s pertama setiap segmen dibuang karena otot memerlukan $\pm$1~s untuk benar-benar rileks.
+
+\subsection{Tahap 2: Rantai Filter Kausal}
+Filter harus kausal agar dapat berjalan waktu nyata. Spektrum tahap~1 menunjukkan energi otot pada 15--120~Hz,
+gerak dan pergeseran garis dasar di bawah 10~Hz, serta derau ADC di atas 150~Hz; pita 20--150~Hz sejalan dengan
+praktik penyaringan EMG permukaan untuk menekan artefak gerak~\cite{deluca2010}. Rantainya:
+\begin{equation}
+\begin{aligned}
+x &\rightarrow \mathrm{BP}^{\text{Butterworth orde 4}}_{20\text{--}150\,\mathrm{Hz}} \rightarrow \mathrm{Notch}_{50\,\mathrm{Hz},\,Q=4}\\
+  &\rightarrow \mathrm{Notch}_{100\,\mathrm{Hz},\,Q=8} \rightarrow y,\\
+e &= \mathrm{LPF}^{\text{orde 2}}_{3\,\mathrm{Hz}}\big(|y|\big).
+\end{aligned}
+\label{eq:filter}
+\end{equation}
+Setiap blok direalisasikan sebagai biquad \ist{Direct Form II transposed}. Frekuensi dengung terukur bergeser
+49,93--50,29~Hz: dengan $Q = 20$ redaman hanya 12,6~dB pada selisih 0,3~Hz, sedangkan $Q = 5$ menghasilkan tunda
+grup 21,2~ms di tepi takik, sehingga $Q = 4$ dipilih. \ist{Band-pass} orde~6 ditolak karena tunda grupnya pada
+20~Hz mencapai 24~ms.
+
+\subsection{Tahap 3: Fitur dan Regresi Logistik}
+Sinyal $y$ dipotong menjadi jendela $N = 100$ sampel (200~ms) dengan geser 50~ms. Setiap jendela diringkas menjadi
+empat fitur domain waktu yang lazim dipakai untuk kendali mioelektrik~\cite{hudgins1993,phinyomark2012}:
+\begin{equation}
+\begin{aligned}
+\mathrm{MAV} &= \tfrac{1}{N}\textstyle\sum |y[n]|, \qquad \mathrm{RMS} = \sqrt{\tfrac{1}{N}\textstyle\sum y[n]^2},\\
+\mathrm{WL} &= \textstyle\sum |y[n]-y[n-1]|,\\
+\mathrm{ZC} &= \#\{n: y[n]\,y[n-1] < 0,\\
+  &\phantom{{}=\#\{n:{}} |y[n]-y[n-1]| > thr_{\mathrm{ZC}}\}.
+\end{aligned}
+\label{eq:fitur}
+\end{equation}
+MAV mengukur amplitudo rata-rata, RMS mengukur daya sehingga lebih peka terhadap puncak, WL mengukur panjang
+lintasan gelombang yang bergantung pada amplitudo dan frekuensi, sedangkan ZC menghitung lintasan nol yang
+melebihi ambang derau sehingga mencerminkan kerapatan aktivitas motor unit. Tiga fitur pertama naik bersama
+amplitudo, sedangkan ZC hampir nol saat \rlx{} karena derau tidak melampaui $thr_{\mathrm{ZC}}$. Keempat fitur
+distandarkan dan digabung oleh regresi logistik:
+\begin{equation}
+z = b_0 + \sum_{i=1}^{4} w_i\,\frac{f_i-\mu_i}{\sigma_i}, \qquad P(\text{\grp}) = \frac{1}{1+e^{-z}}.
+\label{eq:logreg}
+\end{equation}
+Bobot dilatih dengan scikit-learn ($C = 1$) lalu dihitung ulang secara manual dari \eqref{eq:logreg} (selisih
+maksimum $2{,}2\times10^{-16}$), sehingga inferensi waktu nyata cukup memakai NumPy.
+
+\subsection{Pembagian Data dan Validasi}
+Data latih berasal dari 2 subjek \x{} 2 sesi; setiap sesi berisi $6\times$(\rlx{} 5~s + \grp{} 5~s) + \rlx{} 5~s,
+dan elektroda dilepas serta diganti baru di antara sesi. Jendela saling tumpang-tindih 75\,\%, sehingga pembagian
+acak per jendela akan membocorkan informasi segmen yang sama ke data latih dan uji. Karena itu digunakan:
+(1) validasi silang 5 lipatan yang dikelompokkan per segmen pada sesi~1; (2) pelatihan pada sesi~1 dan pengujian
+pada sesi~2; (3) uji silang antarsubjek; dan (4) pembanding ambang tunggal MAV. Statistik standardisasi
+($\mu_i$, $\sigma_i$) dan $thr_{\mathrm{ZC}} = 3\cdot\mathrm{std}(\Delta y)$ pada \rlx{} hanya dihitung dari data
+latih setiap lipatan.
+
+\subsection{Kalibrasi dan Level Dasar}
+Jalur PC tidak memakai kalibrasi per sesi: model memakai $\mu_i$, $\sigma_i$, dan $thr_{\mathrm{ZC}}$ hasil
+pelatihan, sedangkan \ist{offset} DC dihilangkan oleh \ist{band-pass}. Kualitas pemasangan dijamin oleh cek sinyal
+22~s (Subbagian~\ref{sec:elektroda}). Selama 4~s pertama setelah port dibuka, servo ditahan \rlx{} karena Arduino direset dan
+penguat \ist{shield} masih menetap. Jalur \ist{fallback} memakai kalibrasi otomatis (Subbagian~\ref{sec:fallback}).
+
+\subsection{Tahap 4: Keputusan Waktu Nyata}
+\texttt{tahap4\_control.py} menghitung $P$ setiap 10 sampel (20~ms) dari jendela 200~ms terakhir. Histeresis
+menetapkan \grp{} bila $P > 0{,}6$, \rlx{} bila $P < 0{,}4$, dan mempertahankan keadaan di antaranya
+(Gbr.~\ref{fig:alir}). Servo menutup pada satu keputusan $P > 0{,}6$, tetapi baru membuka setelah $P < 0{,}4$
+selama 1000~ms. Nilai ini diturunkan dari data: EMG \grp{} meluruh setelah $\pm$1~s walaupun tangan masih
+mengepal, dan pada uji waktu nyata dengan waktu lepas 300~ms terjadi 41 gerakan salah per 2~menit, sedangkan
+pemutaran ulang data yang sama dengan 1000~ms menurunkannya menjadi 1,9. Setelah membuka, servo dikunci 800~ms
+karena gerakan membuka tangan secara aktif juga menimbulkan lonjakan EMG; pada sesi uji dengan kunci 300~ms
+terjadi 6 gerakan salah, dan pemutaran ulang dua sesi dengan kunci 800~ms menghasilkan 0 gerakan salah dengan p95
+178--267~ms. Servo juga minimal menutup 300~ms. Perintah dikirim saat keadaan berubah dan diulang setiap 250~ms
+(\ist{keep-alive}).
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[font=\footnotesize,execute at begin node={\hyphenpenalty=10000},
+  box/.style={draw,rounded corners=3pt,align=center,inner sep=3pt,text width=3.2cm},
+  arr/.style={-{Stealth[length=2mm]},semithick}]
+  \node[box,text width=7.6cm] (in) at (0,2.0) {Tiap 20 ms: jendela 200 ms $\rightarrow$ MAV, RMS, WL, ZC $\rightarrow$ $P(\text{\grp})$};
+  \node[box] (r) at (0,0.55) {\textbf{RELAX}\\servo 100\dg{} (S100)};
+  \node[box,draw=blue!60!black,thick,fill=blue!6] (g) at (0,-1.55) {\textbf{GRIP}\\servo 120\dg{} (S120)};
+  \draw[arr] (in) -- (r);
+  \draw[arr] ([xshift=-6mm]r.south) -- node[left,align=right]{$P>0{,}6$ (1 keputusan)\\dan $\geq$ 800 ms sejak membuka} ([xshift=-6mm]g.north);
+  \draw[arr] ([xshift=6mm]g.north) -- node[right,align=left]{$P<0{,}4$ selama 1000 ms\\dan telah menutup $\geq$ 300 ms} ([xshift=6mm]r.south);
+\end{tikzpicture}
+\caption{Logika kontrol. Untuk $0{,}4 \leq P \leq 0{,}6$ keadaan dipertahankan (histeresis). Asimetri
+\ist{voting} membuat servo cepat menutup tetapi lambat membuka.}
+\label{fig:alir}
+\end{figure}
+
+\subsection{Fallback dan Perpindahan Kendali}\label{sec:fallback}
+Detektor \ist{fallback} berjalan terus pada setiap sampel, sehingga siap tanpa waktu pemanasan ketika diperlukan:
+\begin{equation}
+\begin{aligned}
+v &= \mathrm{Notch}_{50,\,Q=4}\big(\mathrm{HP}_{20\,\mathrm{Hz}}(x-512)\big),\\
+e[n] &= e[n-1] + \tfrac{1}{50}\big(|v[n]| - e[n-1]\big),\\
+\text{keadaan} &=
+\begin{cases}
+\text{\grp} & \text{bila } e > 2{,}5\,\bar e_{\text{\rlx}},\\
+\text{\rlx} & \text{bila } e < 1{,}6\,\bar e_{\text{\rlx}},\\
+\text{tetap} & \text{lainnya}.
+\end{cases}
+\end{aligned}
+\label{eq:fallback}
+\end{equation}
+Perubahan keadaan disahkan setelah syarat terpenuhi 25 sampel berturut-turut (50~ms). Level dasar
+$\bar e_{\text{\rlx}}$ adalah rata-rata $e$ selama 3~s setelah Arduino menyala (setelah 1~s filter menetap),
+sehingga subjek harus rileks $\pm$4~s pertama; perintah \texttt{C} mengulang kalibrasi. Setiap perintah
+\texttt{S<sudut>} menyetel penanda mode PC dan mencatat waktunya. Bila tidak ada perintah selama lebih dari
+1000~ms (empat \ist{keep-alive} terlewat), Arduino beralih ke mode \ist{fallback} dan menulis sudut servo dari
+keadaan detektor setiap 2~ms; perintah PC berikutnya langsung mengambil kendali kembali. Ambang tetap
+ON~1,2 / OFF~0,7~ADC yang dipakai sebelumnya hanya sesuai untuk pemasangan dengan \ist{envelope} \rlx{}
+$\pm$0,55~ADC, padahal nilai ini berubah antarpemasangan, sehingga diganti kalibrasi ini.
+
+\subsection{Definisi Metrik}
+Agar istilah dipakai secara konsisten, Tabel~\ref{tab:metrik} mendefinisikan metrik yang dilaporkan.
+
+\begin{table}[!t]
+\centering\footnotesize
+\caption{Definisi Metrik Evaluasi}
+\label{tab:metrik}
+\begin{tabularx}{\columnwidth}{@{}P{1.85cm}L@{}}
+\toprule
+Metrik & Definisi \\
+\midrule
+Akurasi & proporsi jendela 200~ms kondisi tunak yang kelasnya diprediksi benar ($P > 0{,}5$) \\
+Latensi & waktu dari \ist{onset} EMG (RMS 25~ms melampaui garis dasar + 5~SD selama 25~ms) hingga perintah servo, ditambah satu periode PWM 20~ms \\
+Gerakan salah & perubahan keadaan servo yang tidak sesuai aba-aba segmen (toleransi 1~s setelah segmen berakhir), dinormalisasi per 2~menit \\
+Keberhasilan genggam & servo menutup $\geq$ 1~s dan benda tidak jatuh menurut pengamat \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%==========================================================================
+\section{Hasil dan Analisis}
+
+Tabel~\ref{tab:target} merangkum hasil terhadap target minimum~\cite{instruksi}. Seluruh target jalur PC
+tercapai pada sesi pembuktian. \ist{Fallback} berfungsi, tetapi kinerjanya belum memenuhi target gerakan salah,
+sehingga statusnya dicatat terpisah.
+
+\begin{table*}[!t]
+\centering\footnotesize
+\caption{Ringkasan Hasil terhadap Target Minimum (Berkas Bukti di Folder \texttt{data/} Repositori)}
+\label{tab:target}
+\begin{tabularx}{\textwidth}{@{}c P{4.2cm} L P{3.6cm} P{2.3cm}@{}}
+\toprule
+Tahap & Target & Hasil & Bukti & Status \\
+\midrule
+1 & tanpa saturasi & 0 bacaan jenuh (rentang 491--534 ADC) & rekaman 184733 & tercapai \\
+1 & RMS \grp/\rlx{} $\geq$ 5\x & 5,2\x{} mentah, 5,7\x{} setelah \ist{notch} & rekaman 184733 & tercapai \\
+1 & $\geq$ 490 sampel/s & 499,5 sampel/s (minimum 496 per detik) & rekaman 184733 & tercapai \\
+2 & redaman 50~Hz $\geq$ 20~dB & desain $\geq$ 26,4~dB pada 49,7--50,3~Hz; data nyata 35,2~dB & rekaman 185012 & tercapai \\
+2 & tunda grup $<$ 20~ms & maksimum 18,6~ms di pita lolos (median 6,8~ms) & Gbr.~\ref{fig:bode} & tercapai \\
+2 & \ist{envelope} tanpa celah saat \grp & 0\,\% sampel \grp{} di bawah level \rlx & Gbr.~\ref{fig:sinyal} & tercapai \\
+3 & akurasi validasi silang $\geq$ 95\,\% & 99,3\,\% (1.989 jendela) & \texttt{tahap3\_ringkasan.txt} & tercapai \\
+3 & akurasi sesi kedua $\geq$ 85\,\% & 97,9\,\% (subjek1 98,3\,\%, subjek2 97,6\,\%) & \texttt{tahap3\_ringkasan.txt} & tercapai \\
+4 & latensi p95 $<$ 400~ms (20 kontraksi) & p95 242~ms, median 158~ms, $n = 20$ & sesi 140541 & tercapai \\
+4 & gerakan salah $\leq$ 3 per 2~menit & 0 dalam 2,1~menit & sesi 140541 & tercapai \\
+4 & keberhasilan genggam $\geq$ 80\,\% & 30/30 = 100\,\% & 3 sesi uji benda & tercapai \\
+4 & \ist{fallback} bekerja saat PC diputus & fungsi: mengambil alih servo (uji A dan B); kinerja: 48,4 gerakan salah/2~menit & sesi 160411, video & fungsi tercapai, kinerja belum \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Tahap 1: Sinyal Terbaca tanpa Saturasi}
+Gbr.~\ref{fig:tahap1} dan Tabel~\ref{tab:rms} menunjukkan bahwa sinyal tidak menyentuh batas ADC dan RMS \grp{}
+5,2\x{} RMS \rlx{} (5,7\x{} setelah \ist{notch}). \ist{Shield} DuinoPeak memiliki konektor dan jumper yang sama
+dengan Olimex SHIELD-EKG-EMG, dengan penguatan total $10 \times 3{,}56 \times G_2$ dan $G_2 = 5{,}76$--$101$ yang
+diatur \ist{trimmer}~\cite{olimex}, yaitu $\pm$205--3.600\x. Posisi \ist{trimmer} bawaan tidak diketahui dan
+pemutarannya (rekaman 182015) tidak mengubah amplitudo, sehingga penguatan dinilai dari rentang ADC terukur:
+kontraksi kuat hanya berayun 491--533~ADC, jauh dari 0/1023. Resolusi yang terbatas dikompensasi dengan
+\ist{oversampling} 8\x.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{gambar/tahap1_10s.png}
+\caption{Rekaman 10~s \rlx--\grp--\rlx{} (rekaman 184733). Atas: ADC mentah dengan batas jenuh 0/1023 (garis
+merah). Bawah: EMG setelah \ist{notch} 50~Hz dalam mV di A0. Tidak terdapat sampel jenuh.}
+\label{fig:tahap1}
+\end{figure}
+
+\begin{table}[!t]
+\centering\footnotesize
+\caption{RMS Kondisi Tunak \rlx{} dan \grp{} (Rekaman 184733)}
+\label{tab:rms}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Kondisi & Mentah (ADC) & Mentah (mV di A0) & Setelah \ist{notch} (ADC) \\
+\midrule
+\rlx{} (8,1~s) & 0,95 & 4,64 & 0,65 \\
+\grp{} (9,0~s) & 4,96 & 24,20 & 3,72 \\
+Rasio & 5,2\x & & 5,7\x \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Delapan rekaman sebelum rekaman pembuktian hanya mencapai 1,2--2,6\x. Penyebabnya terukur: kontak elektroda yang
+buruk (dengung 47~ADC), pengisi daya laptop yang terhubung (dengung naik 10--300\x), dan elektroda yang mengering.
+Faktor penentu keberhasilan adalah elektroda baru, kulit bersih, pengisi daya dicabut, dan RMS kondisi tunak.
+
+\subsection{Tahap 2: Filter Menurunkan Dengung dan Menonjolkan Kontraksi}
+Gbr.~\ref{fig:bode} menunjukkan redaman $\geq$ 26,4~dB di seluruh rentang dengung dan tunda grup maksimum 18,6~ms di
+pita lolos. Pada data nyata (Gbr.~\ref{fig:spektrum}), puncak 50~Hz turun 35,2~dB, dan \ist{envelope} pada
+Gbr.~\ref{fig:sinyal} tidak berlubang selama \grp. \ist{Notch} 100~Hz menaikkan rasio dari 12,1\x{} menjadi
+15,1\x{} dengan tambahan tunda 0,3~ms. Tunda grup LPF \ist{envelope} 3~Hz sebesar 75~ms dilaporkan terpisah karena
+\ist{envelope} tidak dipakai dalam keputusan tahap~4.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{gambar/tahap2_bode.png}
+\caption{Respons rantai \ist{band-pass} + \ist{notch} ($f_s$ = 500~Hz). Atas: magnitudo dengan target $-20$~dB.
+Bawah: tunda grup rantai dan LPF \ist{envelope}, dengan pita lolos diarsir; target tunda grup 20~ms.}
+\label{fig:bode}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{gambar/tahap2_spektrum.png}
+\caption{Spektrum Welch~\cite{welch1967} kondisi \rlx{} dan \grp{} sebelum (putus-putus) dan sesudah (penuh)
+filter, rekaman 185012. Puncak 50~Hz hilang setelah penyaringan.}
+\label{fig:spektrum}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{gambar/tahap2_sinyal.png}
+\caption{Rekaman 185012, 10~s terakhir: EMG mentah yang didominasi dengung, EMG terfilter, serta $|y|$ dan
+\ist{envelope} LPF 3~Hz. Arsiran biru = \rlx, merah = \grp.}
+\label{fig:sinyal}
+\end{figure}
+
+\textbf{Perbedaan rasio 5,2\x{} dan 15,1\x.} Kedua angka berasal dari rekaman dan tingkat pemrosesan yang berbeda
+(Tabel~\ref{tab:rasio}). Rasio 5,2\x{} adalah metrik tahap~1 pada rekaman 184733 yang hanya menghilangkan
+\ist{offset}, sedangkan 15,1\x{} adalah metrik tahap~2 pada rekaman 185012 setelah rantai \eqref{eq:filter}.
+\ist{Band-pass} membuang artefak gerak dan derau yang mendominasi \rlx, sehingga pada rekaman yang sama RMS \rlx{}
+turun dari 0,65 menjadi 0,26~ADC. Dengan rantai yang sama, rasio kedua rekaman menjadi 10,8\x{} dan 15,1\x;
+sisa selisihnya berasal dari kontraksi yang lebih kuat pada rekaman 185012. Rekaman 185012 dipakai sebagai bukti
+tahap~2 karena dengung pada rekaman 184733 hanya 13,8~dB di atas lantai derau, terlalu kecil untuk membuktikan
+redaman 20~dB.
+
+\begin{table}[!t]
+\centering\footnotesize
+\caption{RMS Kondisi Tunak (ADC) dan Rasio \grp/\rlx{} per Tingkat Pemrosesan, Dihitung dengan Metode yang Sama}
+\label{tab:rasio}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{Rekaman 184733} & \multicolumn{3}{c}{Rekaman 185012} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Pemrosesan & \rlx & \grp & rasio & \rlx & \grp & rasio \\
+\midrule
+Mentah & 0,95 & 4,96 & 5,2\x & 7,35 & 7,28 & 1,0\x \\
+\ist{Notch} 50~Hz & 0,65 & 3,73 & 5,7\x & 0,90 & 5,16 & 5,7\x \\
+Rantai tahap 2 & 0,26 & 2,83 & 10,8\x & 0,25 & 3,74 & 15,1\x \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Tahap 3: Fitur Terpisah dan Model Bertahan pada Sesi Kedua}
+Gbr.~\ref{fig:fitur} menunjukkan keempat fitur memisahkan \rlx{} dan \grp{} pada kedua sesi. Validasi silang
+menghasilkan 99,3\,\% dan pengujian sesi~2 menghasilkan 97,9\,\% (Gbr.~\ref{fig:confusion}). Parameter model
+tercantum pada Tabel~\ref{tab:param}. Semua bobot positif karena keempat fitur naik saat \grp. ZC memperoleh bobot
+terbesar (+3,36) karena paling memisahkan kedua kelas (Cohen $d = 6{,}1$~\cite{cohen1988}): median ZC per jendela
+0 saat \rlx{} (p90 = 3) dan 16 saat \grp{} (p10--p90 = 13--21). MAV, RMS, dan WL berkorelasi 0,99--1,00 sehingga
+membawa informasi yang hampir sama; regresi membagi bobot di antara ketiganya, sehingga bobot masing-masing tidak
+dapat ditafsirkan terpisah.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{gambar/tahap3_fitur.png}
+\caption{Sebaran fitur MAV, RMS, WL, dan ZC per kelas (biru = \rlx, merah = \grp; garis penuh = sesi~1,
+putus-putus = sesi~2). Kelas terpisah jelas dan sebaran sesi~2 hampir berimpit dengan sesi~1.}
+\label{fig:fitur}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.78\columnwidth]{gambar/tahap3_confusion.png}
+\caption{\ist{Confusion matrix} validasi silang sesi~1 (atas) dan pengujian sesi~2 setelah elektroda dipasang
+ulang (bawah); baris = kelas sebenarnya.}
+\label{fig:confusion}
+\end{figure}
+
+\begin{table}[!t]
+\centering\footnotesize
+\caption{Parameter Model: $b_0 = +1{,}097$, $thr_{\mathrm{ZC}} = 0{,}911$~ADC}
+\label{tab:param}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Fitur & $\mu$ (ADC) & $\sigma$ & $w$ terstandar & Cohen $d$ \\
+\midrule
+MAV & 1,704 & 1,791 & +1,928 & 3,1 \\
+RMS & 2,167 & 2,279 & +2,084 & 3,1 \\
+WL & 99,179 & 98,550 & +2,322 & 3,4 \\
+ZC & 8,015 & 8,239 & +3,356 & 6,1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Sesi pertama dan kedua.} Akurasi turun 1,4 poin persentase setelah pemasangan ulang (99,3\,\% $\rightarrow$
+97,9\,\%). Kesalahan sesi~2 didominasi \rlx{} yang terbaca \grp{} (26 jendela, 2,4\,\%) dibandingkan sebaliknya
+(15 jendela, 1,6\,\%). Median MAV \rlx{} hanya berubah sedikit (subjek1 0,12 $\rightarrow$ 0,15~ADC, subjek2
+0,43 $\rightarrow$ 0,35~ADC), sehingga pemasangan ulang pada hari yang sama tidak menggeser fitur secara berarti.
+
+\textbf{Regresi logistik dan ambang tunggal.} Secara luring, ambang tunggal MAV (1,173~ADC) mencapai 99,4\,\% dan
+97,8\,\%, setara dengan regresi. Untuk dua kelas dari satu kanal, sebagian besar informasi memang terkandung dalam
+amplitudo. Perbedaannya tampak pada kendali waktu nyata: pada sesi 140541 yang sama, detektor ambang tetap di
+Arduino menghasilkan 1,9 gerakan salah per 2~menit, sedangkan jalur regresi dengan histeresis dan \ist{voting}
+menghasilkan 0. Keluaran $P$ yang kontinu memberi zona ragu yang sempit (hanya 0,4\,\% jendela sesi~2 berada pada
+$0{,}4 < P < 0{,}6$), sedangkan ambang biner tidak memilikinya. Level dasar \rlx{} subjek2 (MAV 0,35--0,43~ADC)
+juga lebih tinggi daripada subjek1 (0,12--0,15~ADC), sehingga ambang tetap perlu disetel ulang per subjek.
+
+\textbf{Keterbatasan validasi.} Uji silang antarsubjek (latih sesi~1 satu subjek, uji subjek lain) menghasilkan
+95,8--100\,\%, tetapi dengan dua subjek variasi antarindividu belum dapat diperkirakan. Sesi kedua direkam 2--4
+menit setelah sesi pertama oleh operator yang sama, sehingga yang diuji adalah pemasangan ulang, bukan perubahan
+antarhari. Setiap sesi hanya memuat 13 segmen, sehingga jumlah sampel independen jauh lebih kecil daripada
+$\pm$1.000 jendela per sesi, dan hanya kondisi tunak yang dievaluasi.
+
+\subsection{Tahap 4: Servo Mengikuti Niat}
+Pada sesi 140541 (subjek2, \grp{} 2~s, \rlx{} 4~s, 20 kontraksi), latensi bermedian 158~ms dengan p95 242~ms
+(minimum 92~ms, maksimum 244~ms), tanpa gerakan salah dan tanpa kontraksi yang terlewat (Gbr.~\ref{fig:latensi}).
+Uji tiga benda menghasilkan 30/30 (Tabel~\ref{tab:benda}). Kriteria waktu menutup diubah selama hari uji
+(3~s $\rightarrow$ 2~s $\rightarrow$ 1~s) dan tercatat di \texttt{LOGBOOK.md}; sesi lain tetap dilaporkan (tisu 5/6
+pada sesi 152429, kemudian diulang).
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{gambar/tahap4_latensi.png}
+\caption{Sesi 140541 (subjek2): EMG terfilter (atas), $P(\text{\grp})$ dengan ambang histeresis 0,4/0,6 dan keadaan
+servo (tengah), serta histogram latensi 20 kontraksi (bawah; median 158~ms, p95 242~ms, target 400~ms). Arsiran
+merah menandai aba-aba \grp.}
+\label{fig:latensi}
+\end{figure*}
+
+\begin{table}[!t]
+\centering\footnotesize
+\caption{Keberhasilan Genggam Tiga Benda $\times$ 10 Uji (Subjek2)}
+\label{tab:benda}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Benda & Sesi & Berhasil & Lama servo menutup \\
+\midrule
+Lipstik & 152118 & 10/10 & 2,7--4,3~s \\
+Spidol & 152312 & 10/10 & 1,5--3,5~s \\
+Tisu & 152633 & 10/10 & 1,4--3,1~s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Keterlambatan membuka.} Tangan robot membuka $\pm$1,8~s setelah aba-aba \rlx. Waktu ini terdiri atas
+$\pm$0,7~s hingga otot benar-benar lemas dan 1~s syarat \ist{voting} pelepasan, ditambah sebagian panjang jendela
+200~ms. Pelepasan berbasis \ist{envelope} dan pelatihan ulang dengan data waktu nyata telah diuji, tetapi
+meningkatkan gerakan salah menjadi 6--28 per 2~menit, sehingga tidak dipakai.
+
+\textbf{Keterbatasan servo dua posisi.} Servo hanya mengenal 100\dg{} dan 120\dg, sehingga kekuatan genggaman tidak
+dapat diatur. Ketiga benda uji ringan dan berukuran kecil; benda berat atau rapuh belum diuji, dan keberhasilan
+dinilai pengamat karena tidak ada sensor gaya.
+
+\subsection{Fallback: Fungsi Tercapai, Kinerja Belum}\label{sec:hasilfb}
+Tabel~\ref{tab:fallback} memisahkan fungsi dan kinerja \ist{fallback}. Secara fungsi, Arduino mengambil alih servo
+pada uji~A (PC berhenti mengirim) dan uji~B (USB dicabut, Arduino dicatu melalui VIN). Secara kinerja, uji~A
+menghasilkan 48,4 gerakan salah per 2~menit, jauh di atas target 3.
+
+\begin{table}[!t]
+\centering\footnotesize
+\caption{Hasil \ist{Fallback} Arduino: Fungsi dan Kinerja (Semua pada Subjek2)}
+\label{tab:fallback}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}P{1.65cm} P{2.05cm} L@{}}
+\toprule
+Uji & Kondisi & Hasil \\
+\midrule
+Kolom \texttt{fb}, sesi 140541 & ambang tetap, siang, sinyal 6,2\x & fungsi: ya; kinerja: p95 195~ms, 1,9 gerakan salah/2~menit \\
+A: PC diam (160411) & kalibrasi otomatis, sore, sinyal 2,9\x & fungsi: ya; kinerja: p95 113~ms, 17/20 direspons, 48,4 gerakan salah/2~menit \\
+B: USB dicabut & catu 7,6~V lewat VIN & fungsi: ya (video); kinerja: tidak terekam \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Mengapa sesi siang baik dan sesi sore buruk.} Kedua sesi memakai subjek yang sama, sehingga perbedaannya
+berasal dari kondisi sinyal, bukan dari perbedaan orang. Pada siang hari rasio sinyal mencapai 6,2\x. Setelah
+sesi protokol dan 30 uji benda, tujuh cek sinyal sore hari hanya mencapai 1,6--4,3\x: amplitudo \grp{} turun dari
+4,50 menjadi 2,40~ADC (kelelahan otot) dan goyangan 0,5--20~Hz saat \rlx{} membesar dari 8 menjadi 27--42~ADC
+(kontak elektroda memburuk). Uji~A dijalankan setelah elektroda dipasang ulang dengan rasio 2,9\x.
+
+\textbf{Penyebab gerakan salah \ist{fallback}.} Simulasi luring \ist{firmware} cocok 94,1\,\% dengan kolom
+\texttt{fb} Arduino pada sesi 160411, sehingga penyebabnya dapat ditelusuri. Saat kalibrasi subjek sangat rileks
+(\ist{envelope} 0,4--0,5), sehingga ambang menjadi ON~1,16 / OFF~0,74. Selama aba-aba \rlx{} median
+\ist{envelope} 0,83 dengan p90 2,23, yaitu di atas ambang OFF, sehingga servo tetap menutup atau berganti
+keadaan berulang kali. Kalibrasi dua titik dan waktu tahan pelepasan 300--1000~ms telah disimulasikan; bolak-balik
+berkurang, tetapi servo menutup lebih lama saat \rlx. Masalah utamanya adalah level dasar yang diukur sesaat tidak
+mewakili \rlx{} selama tugas berlangsung.
+
+%==========================================================================
+\section{Rencana Pengembangan}
+
+Bagian~IV menyisakan tiga kelemahan: \ist{fallback} belum andal ketika level dasar \rlx{} berubah, pelepasan
+tangan lambat, dan servo hanya memiliki dua posisi. Tabel~\ref{tab:perbaikan} menurunkan setiap target dari
+temuan UTS dan menetapkan cara pengujiannya.
+
+\begin{table*}[!t]
+\centering\footnotesize
+\caption{Tiga Perbaikan Terukur: Dasar Target dan Metode Pengujian}
+\label{tab:perbaikan}
+\begin{tabularx}{\textwidth}{@{}P{2.7cm} P{4.6cm} P{3.6cm} L@{}}
+\toprule
+Perbaikan & Dasar target (temuan UTS) & Target & Metode pengujian \\
+\midrule
+1. Kalibrasi cepat (PC dan \ist{fallback}) & perekaman latih saat ini 2 sesi \x{} 70~s per subjek; cek sinyal 22~s sudah memuat 2 siklus \rlx--\grp; level dasar sesaat tidak mewakili \rlx{} selama tugas
+  & kalibrasi $\leq$ 30~s per subjek; akurasi $\geq$ 90\,\%; \ist{fallback} $\leq$ 3 gerakan salah/2~menit
+  & kalibrasi dua titik 30~s (3 siklus \rlx--\grp) pada 3 subjek baru; akurasi diuji pada rekaman terpisah 70~s; protokol 20 kontraksi dengan PC diam \\
+2. Pelepasan lebih cepat & $\pm$1,8~s = 0,7~s relaksasi otot + 1~s \ist{voting} + jendela; batas fisiologis $\pm$0,7~s
+  & latensi membuka p95 $<$ 800~ms dengan gerakan salah tetap $\leq$ 3 per 2~menit
+  & fitur tren \ist{envelope} atau mode \ist{toggle}; protokol 20 kontraksi; latensi diukur dari akhir aktivitas EMG hingga perintah membuka \\
+3. Kontrol proporsional & servo dua posisi tidak dapat mengatur kekuatan genggam
+  & sudut 100--120\dg{} monoton terhadap \ist{envelope}: korelasi $\geq$ 0,8; tisu tidak penyok pada 10/10 uji
+  & 5 tingkat kontraksi (ditahan 3~s, 3 ulangan); korelasi Pearson \ist{envelope}--sudut; uji tisu 10\x{} oleh pengamat \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+Target korelasi 0,8 ditetapkan kelompok sebagai syarat awal agar sudut berubah monoton dan berulang terhadap
+kekuatan kontraksi; nilai ini akan ditinjau setelah data proporsional pertama tersedia. Jadwal delapan minggu pada
+Gbr.~\ref{fig:jadwal} menutup setiap perbaikan dengan uji sebelum perbaikan berikutnya dimulai, dan menyisakan
+minggu ke-8 untuk integrasi ulang, video, dan cadangan waktu. Pembagian tugas tercantum pada Tabel~\ref{tab:tugas},
+sedangkan Tabel~\ref{tab:risiko} menautkan setiap risiko dengan temuan UTS dan mitigasinya.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[font=\footnotesize,x=0.52cm,y=0.5cm]
+  \foreach \w in {1,...,8} {
+    \draw[gray!35] (\w+7.4,0.6) -- (\w+7.4,-4.6);
+    \node[gray!80!black,font=\scriptsize] at (\w+7.9,1.0) {M\w};
+  }
+  \draw[gray!35] (16.4,0.6) -- (16.4,-4.6);
+  \newcommand{\baris}[4]{% #1 baris, #2 mulai, #3 selesai, #4 nama
+    \node[anchor=west] at (0,-#1) {#4};
+    \fill[gray!30,rounded corners=2pt] (#2+7.45,-#1-0.3) rectangle (#3+8.35,-#1+0.3);
+    \fill[gray!70!black] (#3+8.35,-#1) ++(0,0.3) -- ++(0.2,-0.3) -- ++(-0.2,-0.3) -- ++(-0.2,0.3) -- cycle;}
+  \baris{0}{1}{2}{1. Kalibrasi cepat}
+  \baris{1}{3}{4}{2. Pelepasan cepat}
+  \baris{2}{5}{6}{3. Kontrol proporsional}
+  \baris{3}{7}{7}{Integrasi + uji ulang tahap 4}
+  \baris{4}{8}{8}{Video, laporan, cadangan}
+\end{tikzpicture}
+\caption{Jadwal delapan minggu. Batang = rentang kerja; belah ketupat = uji penutup (tonggak).}
+\label{fig:jadwal}
+\end{figure}
+
+\begin{table}[!t]
+\centering\footnotesize
+\caption{Pembagian Tugas Anggota}
+\label{tab:tugas}
+\begin{tabularx}{\columnwidth}{@{}P{3.0cm}L@{}}
+\toprule
+Anggota & Penanggung jawab \\
+\midrule
+Bintang Adhitya Kuncoro Putra & tahap 1 dan perbaikan 1 (kalibrasi) \\
+Shofwah Syazwina & tahap 2 dan perbaikan 2 (pelepasan cepat) \\
+Isti Salsabila & tahap 3 dan perbaikan 3 (proporsional) \\
+Seluruh anggota & tahap 4, integrasi, video, dan laporan \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[!t]
+\centering\footnotesize
+\caption{Risiko, Temuan UTS, dan Mitigasi}
+\label{tab:risiko}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}P{2.0cm} P{2.4cm} L@{}}
+\toprule
+Risiko & Temuan UTS & Mitigasi \\
+\midrule
+Kualitas sinyal turun setelah sesi panjang & cek sore hanya 1,6--4,3\x & cek sinyal 22~s wajib sebelum uji; elektroda baru tiap sesi; istirahat 10~menit per jam \\
+USB putus saat servo bergerak & terjadi beberapa kali di uji tahap~4 & catu daya dengan batas arus $\geq$ 2~A, \ist{ground} bersama, kabel USB pendek \\
+Level dasar \rlx{} berubah & ambang \ist{fallback} tidak sesuai (Subbagian~\ref{sec:hasilfb}) & kalibrasi dua titik dan kalibrasi ulang per sesi (perbaikan 1) \\
+Perangkat lab bergantian & satu slot lab per kelompok & uji luring dengan pemutaran ulang rekaman (\texttt{--replay}) sebelum slot lab \\
+Sudut servo melewati batas aman & S45/S70 di luar 80--120\dg & pembatas di \ist{firmware}; konfirmasi sudut kepada asisten \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%==========================================================================
+\section*{Lampiran}
+\begin{itemize}
+  \item \textbf{Repositori kode:} \url{https://sl1nk.com/repositorisibc}. README memuat rangkaian, cara mengunggah
+        \ist{firmware}, dan perintah menjalankan tahap~1--4; \texttt{LOGBOOK.md} memuat catatan harian dan semua
+        rekaman, termasuk yang gagal.
+  \item \textbf{Video demo ($\leq$ 3 menit):} \url{https://bit.ly/4tqg0xL}. Isinya kontrol waktu nyata dengan protokol
+        terpandu, uji tiga benda, dan \ist{fallback} dengan USB dicabut.
+  \item \textbf{Formulir persetujuan subjek:} subjek1 dan subjek2 (kode subjek yang dipakai pada data); formulir
+        bertanda tangan dilampirkan sebagai pindaian.
+  \item \textbf{Penggunaan alat bantu:} Claude Code (asisten AI) dipakai untuk penulisan kode dan analisis data;
+        persamaan fitur dan keputusan dijelaskan di Bagian~III dan diverifikasi ulang secara manual.
+\end{itemize}
+
+\begin{thebibliography}{12}
+\bibitem{tkach2010} D. Tkach, H. Huang, and T. A. Kuiken, ``Study of stability of time-domain features for
+electromyographic pattern recognition,'' \emph{J. NeuroEng. Rehabil.}, vol.~7, p.~21, 2010.
+\bibitem{instruksi} R. Wicaksono, ``Tugas proyek ujian tengah semester: Sistem instrumentasi biomedis cerdas (SIBC)
+2026---tangan robot terintegrasi EMG,'' Lembar instruksi dua halaman, Departemen Teknik Elektro dan Teknologi
+Informasi, FT UGM, 2026.
+\bibitem{modul} ``Lembar senior EMG-Hand,'' Modul praktikum, Departemen Teknik Elektro dan Teknologi Informasi,
+FT UGM.
+\bibitem{numpy} C. R. Harris \emph{et al.}, ``Array programming with NumPy,'' \emph{Nature}, vol.~585,
+pp.~357--362, 2020.
+\bibitem{scipy} P. Virtanen \emph{et al.}, ``SciPy 1.0: Fundamental algorithms for scientific computing in
+Python,'' \emph{Nature Methods}, vol.~17, pp.~261--272, 2020.
+\bibitem{sklearn} F. Pedregosa \emph{et al.}, ``Scikit-learn: Machine learning in Python,'' \emph{J. Mach. Learn.
+Res.}, vol.~12, pp.~2825--2830, 2011.
+\bibitem{deluca2010} C. J. D. Luca, L. D. Gilmore, M. Kuznetsov, and S. H. Roy, ``Filtering the surface EMG signal:
+Movement artifact and baseline noise contamination,'' \emph{J. Biomech.}, vol.~43, no.~8, pp.~1573--1579, 2010.
+\bibitem{hudgins1993} B. Hudgins, P. Parker, and R. N. Scott, ``A new strategy for multifunction myoelectric
+control,'' \emph{IEEE Trans. Biomed. Eng.}, vol.~40, no.~1, pp.~82--94, Jan. 1993.
+\bibitem{phinyomark2012} A. Phinyomark, P. Phukpattaranont, and C. Limsakul, ``Feature reduction and selection for
+EMG signal classification,'' \emph{Expert Syst. Appl.}, vol.~39, no.~8, pp.~7420--7431, 2012.
+\bibitem{olimex} Olimex Ltd., \emph{SHIELD-EKG-EMG Bio-feedback Shield User's Manual}, skema dan catatan gain: tahap
+\ist{trimmer} $G = 5{,}76$--$101$, tahap filter $G = 3{,}56$, tahap kedua $G = 10$;
+\url{https://www.olimex.com/Products/Duino/Shields/SHIELD-EKG-EMG/resources/SHIELD-EKG-EMG.pdf}, diakses
+30 November 2026.
+\bibitem{welch1967} P. D. Welch, ``The use of fast Fourier transform for the estimation of power spectra: A method
+based on time averaging over short, modified periodograms,'' \emph{IEEE Trans. Audio Electroacoust.}, vol.~AU-15,
+no.~2, pp.~70--73, Jun. 1967.
+\bibitem{cohen1988} J. Cohen, \emph{Statistical Power Analysis for the Behavioral Sciences}, 2nd~ed. Hillsdale, NJ,
+USA: Lawrence Erlbaum, 1988.
+\end{thebibliography}
+
+\end{document}
